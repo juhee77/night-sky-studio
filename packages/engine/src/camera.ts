@@ -13,7 +13,8 @@ export interface Camera {
 }
 
 export const NEAR = 1;
-export const FAR = 6000;
+// 멀리 둘러싼 산(10km 남짓)까지 3D 지형으로 그린다.
+export const FAR = 20000;
 
 export function perspective(fovYRad: number, aspect: number, near = NEAR, far = FAR): Mat4 {
   const f = 1 / Math.tan(fovYRad / 2);

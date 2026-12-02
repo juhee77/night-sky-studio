@@ -189,3 +189,18 @@ test('새해 불꽃 보내기 버튼은 11월부터 1월까지만 보인다', as
   await expect(page.locator('#intro-newyear')).toBeHidden();
   await expect(page.locator('#newyear-btn')).toBeHidden();
 });
+
+test('무대를 끌면 지금 화면에서 그대로 3D 자유 시점으로 넘어가 카메라가 돈다', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#intro-skip').click({ timeout: 15_000 });
+  const box = (await page.locator('#stage').boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 60, y + 10, { steps: 6 });
+  await page.mouse.move(x - 140, y + 20, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('#toast')).toContainText('카메라를 돌려 보는 중');
+  await expect(page.locator('#seat')).toHaveValue('free');
+});

@@ -80,7 +80,7 @@ const CITY_VS = `#version 300 es
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
-layout(location = 3) in vec2 aInfo;  // 건물 번호, 종류(0 건물, 1 다리)
+layout(location = 3) in vec2 aInfo;  // 건물 번호(조명 겉면은 빛깔 번호), 종류(0 건물, 1 다리, 2 땅, 3 조명 겉면)
 uniform mat4 uViewProj;
 uniform float uMirror;
 out vec3 vWorld;
@@ -122,13 +122,38 @@ void main() {
     float hitZ = uEye.z + (vWorld.z - uEye.z) * t;
     if (hitZ < uShore.x || hitZ > uShore.y) discard;
   }
-  bool bridge = vInfo.y > 0.5;
+  bool bridge = vInfo.y > 0.5 && vInfo.y < 1.5;
+  bool terrain = vInfo.y > 1.5 && vInfo.y < 2.5;
+  bool glowing = vInfo.y > 2.5;
   float up = max(vNormal.y, 0.0);
   vec3 base = bridge ? vec3(0.035, 0.04, 0.085) : vec3(0.02, 0.022, 0.042);
+  if (terrain) {
+    // 산과 숲: 하늘빛을 받는 비탈은 조금 밝고, 멀수록 공기에 묻혀 하늘빛으로 옅어진다 (겹겹이 선 능선)
+    base = vec3(0.012, 0.016, 0.022) + vec3(0.02, 0.024, 0.045) * up;
+  }
   // 불꽃 빛을 받는다: 지붕은 하늘을 보고, 앞면은 강(불꽃) 쪽을 본다
   float facing = max(-vNormal.z, 0.0) * 0.8 + up * 0.5 + 0.15;
   vec3 c = base + uSkyLight * 0.55 * facing;
-  if (!bridge && abs(vNormal.y) < 0.5) {
+  if (terrain) c = mix(vec3(0.06, 0.066, 0.12), c, exp(-max(vDist - 800.0, 0.0) / 3500.0));
+  if (glowing) {
+    // 조명받는 겉면: 아래에서 비추는 투광등이라 밑동이 밝고 위로 갈수록 옅어진다. 세로 창틀 무늬가 살짝 보인다
+    int k = int(vInfo.x + 0.5);
+    vec3 tone = k == 0 ? vec3(1.0, 0.78, 0.5)      // warm
+      : k == 1 ? vec3(1.0, 0.72, 0.28)             // gold
+      : k == 2 ? vec3(0.95, 0.93, 0.86)            // white
+      : k == 3 ? vec3(0.55, 0.75, 1.0)             // skytree
+      : k == 4 ? vec3(1.0, 0.2, 0.15)              // red
+      : k == 5 ? vec3(0.4, 0.9, 1.0)               // cyan
+      : k == 6 ? vec3(1.0, 0.55, 0.15)             // amber
+      : vec3(0.35, 0.5, 1.0);                      // blue
+    float lift = 0.55 + 0.45 * exp(-vUv.y / 150.0);
+    float mull = 0.85 + 0.15 * step(0.5, fract(vUv.x / 3.0));
+    float shade = 0.6 + 0.4 * max(-vNormal.z, 0.0) + 0.2 * up;
+    vec3 g = tone * 0.42 * lift * mull * shade;
+    if (uMirror < 0.0) g *= 0.6;
+    c += g;
+  }
+  if (!bridge && !terrain && !glowing && abs(vNormal.y) < 0.5) {
     // 창문: 가로 4m, 층 높이 3.6m 격자. 실제 야경처럼 사무실 한 칸(창 6개 × 한 층)씩 불이 켜져
     // 가로 띠를 이루고, 켜진 칸 안에서도 몇 개는 꺼져 있다. 띠마다 빛깔(따뜻한 빛·형광등 흰빛)이 다르다.
     // 멀어서 창이 작아지면 창 무늬 없이 띠로만, 띠가 2화소보다 얇아지면 층 묶음을 두 배씩 키운다

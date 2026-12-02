@@ -50,7 +50,7 @@ function band(ctx: Ctx, m: Mat4, w: number, h: number, a: Vec3, b: Vec3, thick: 
 function drawBridge(ctx: Ctx, m: Mat4, w: number, h: number, br: BridgeShape): void {
   if (br.kind === 'none') return;
   const { z, deckY } = br;
-  if (br.kind === 'girder') {
+  if (br.kind === 'girder' || br.kind === 'truss') {
     for (const x of br.piers) fillWorld(ctx, m, [[x - 3, 0, z], [x + 3, 0, z], [x + 3, deckY, z], [x - 3, deckY, z]], w, h, BRIDGE);
     band(ctx, m, w, h, [br.x0, deckY, z], [br.x1, deckY, z], 5, BRIDGE);
     return;
@@ -137,8 +137,19 @@ export function paintBackdrop(
     fillWorld(ctx, m, [[-X * 3, 0, 8800], [X * 3, 0, 8800], [X * 3, 6, 8800], [-X * 3, 6, 8800]], w, h, 'rgba(70, 76, 130, 0.5)');
   }
 
-  // 멀리 둘러싼 산 능선 (먼 것부터)
-  for (const mt of [...(venue.mountains ?? [])].sort((a, b) => b.z - a.z)) {
+  // 둔치(물가와 둑 사이 풀밭), 물 위로 튀어나온 곶
+  for (const bk of venue.banks ?? []) fillWorld(ctx, m, [[-X, 0, bk.z0], [X, 0, bk.z0], [X, 0, bk.z1], [-X, 0, bk.z1]], w, h, bk.color);
+  for (const poly of venue.land ?? []) fillWorld(ctx, m, poly.map(([x, z]): Vec3 => [x, 0, z]), w, h, venue.nearGround);
+  if (venue.surf) {
+    // 모래사장에 밀려온 파도 거품: 물가를 따라 옅은 흰 띠 두 줄
+    const z0 = venue.nearShoreZ;
+    fillWorld(ctx, m, [[-X, 0, z0], [X, 0, z0], [X, 0, z0 + 3], [-X, 0, z0 + 3]], w, h, 'rgba(190, 200, 225, 0.07)');
+    fillWorld(ctx, m, [[-X, 0, z0 + 14], [X, 0, z0 + 14], [X, 0, z0 + 15.5], [-X, 0, z0 + 15.5]], w, h, 'rgba(190, 200, 225, 0.05)');
+    fillWorld(ctx, m, [[-X, 0, z0 + 40], [X, 0, z0 + 40], [X, 0, z0 + 41], [-X, 0, z0 + 41]], w, h, 'rgba(190, 200, 225, 0.04)');
+  }
+
+  // 멀리 둘러싼 산 능선 (먼 것부터). 3D로 그릴 때는 city.ts가 입체 지형으로 만든다
+  for (const mt of city3d ? [] : [...(venue.mountains ?? [])].sort((a, b) => b.z - a.z)) {
     const pts: Vec3[] = [[mt.ridge[0][0], 0, mt.z], ...mt.ridge.map(([x, y]): Vec3 => [x, y, mt.z]), [mt.ridge[mt.ridge.length - 1][0], 0, mt.z]];
     fillWorld(ctx, m, pts, w, h, mt.z > 3000 ? '#0a0b1a' : '#07080f');
   }

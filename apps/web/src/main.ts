@@ -687,6 +687,12 @@ el.venue.addEventListener('change', () => {
   say(`무대를 「${v.label}」(${v.place})로 옮겼습니다. 발사 위치도 이 무대에 맞게 바뀌었습니다.`);
 });
 
+stage.onFreeLook = () => {
+  editor.change((d) => (d.seat = { id: 'free' }));
+  el.seat.value = 'free';
+  say('카메라를 돌려 보는 중입니다. 끌어서 돌리고, 휠이나 두 손가락으로 당겨 보세요. 관람석을 고르면 원래 자리로 돌아갑니다.', 6000);
+};
+
 el.seat.addEventListener('change', () => {
   const id = el.seat.value;
   editor.change((d) => (d.seat = { id }));

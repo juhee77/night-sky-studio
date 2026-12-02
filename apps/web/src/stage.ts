@@ -47,6 +47,7 @@ interface Orbit {
   pitch: number;
   dist: number;
   target: Vec3;
+  fovY: number;
 }
 
 const QUALITY_KEY = 'nss:quality';
@@ -88,7 +89,9 @@ export class Stage {
     }
     this.renderer.quality = pref === 'auto' ? (this.renderer.software ? 'low' : 'high') : pref;
   }
-  private orbit: Orbit = { yaw: 0, pitch: 0.15, dist: 900, target: [0, 140, 60] };
+  private orbit: Orbit = { yaw: 0, pitch: 0.15, dist: 900, target: [0, 140, 60], fovY: 55 };
+  /** 다른 관람석에서 무대를 끌어 3D 자유 시점으로 넘어갔을 때 */
+  onFreeLook?: () => void;
   /** 끌어서 돌리는 중 (배경을 낮은 해상도로 빨리 그린다) */
   dragging = false;
   private time = 0;
@@ -111,7 +114,7 @@ export class Stage {
   }
 
   get seat(): Seat {
-    if (this.seatId === 'free') return { label: '3D 자유 시점', ...this.orbitCamera(this.orbit), fovY: 55 };
+    if (this.seatId === 'free') return { label: '3D 자유 시점', ...this.orbitCamera(this.orbit), fovY: this.orbit.fovY };
     if (this.seatId === 'fly') return { label: '날아다니기', ...this.flyCamera(this.time), fovY: 55 };
     if (this.seatId === 'director') return { label: '연출 카메라', ...this.directorCamera(this.time) };
     return this.venue.seats[this.seatId] ?? Object.values(this.venue.seats)[0];
@@ -155,7 +158,7 @@ export class Stage {
     this.layout();
   }
 
-  private orbitCamera(o: Orbit): { eye: Vec3; target: Vec3 } {
+  private orbitCamera(o: Omit<Orbit, 'fovY'>): { eye: Vec3; target: Vec3 } {
     const c = Math.cos(o.pitch);
     const eye: Vec3 = [
       o.target[0] + o.dist * c * Math.sin(o.yaw),
@@ -165,14 +168,20 @@ export class Stage {
     return { eye, target: o.target };
   }
 
-  /** 지금 관람석 카메라에서 자유 시점을 시작한다. */
+  /**
+   * 지금 카메라 화면 그대로 자유 시점을 시작한다: 바라보던 방향으로 쇼 가운데까지 떨어진 점을 돌림 중심으로 삼는다.
+   * 그래서 끌기 시작해도 화면이 튀지 않는다.
+   */
   private orbitFrom(seat: Seat): void {
-    const target: Vec3 = [0, 140, this.showCenterZ()];
+    const center: Vec3 = [0, 140, this.showCenterZ()];
+    const look: Vec3 = [seat.target[0] - seat.eye[0], seat.target[1] - seat.eye[1], seat.target[2] - seat.eye[2]];
+    const len = Math.hypot(look[0], look[1], look[2]) || 1;
+    const dist = Math.min(2500, Math.max(250, Math.hypot(center[0] - seat.eye[0], center[1] - seat.eye[1], center[2] - seat.eye[2])));
+    const target: Vec3 = [seat.eye[0] + (look[0] / len) * dist, seat.eye[1] + (look[1] / len) * dist, seat.eye[2] + (look[2] / len) * dist];
     const dx = seat.eye[0] - target[0];
     const dy = seat.eye[1] - target[1];
     const dz = seat.eye[2] - target[2];
-    const dist = Math.min(2500, Math.max(250, Math.hypot(dx, dy, dz)));
-    this.orbit = { yaw: Math.atan2(dx, -dz), pitch: Math.asin(Math.max(-0.2, Math.min(1.3, dy / dist))), dist, target };
+    this.orbit = { yaw: Math.atan2(dx, -dz), pitch: Math.asin(Math.max(-0.6, Math.min(1.35, dy / dist))), dist, target, fovY: seat.fovY };
   }
 
   private showCenterZ(): number {
@@ -193,7 +202,7 @@ export class Stage {
 
   /** 자유 시점 카메라를 직접 정한다 (공작소의 옆에서 보기) */
   setOrbit(yaw: number, pitch: number, dist: number, target: Vec3): void {
-    this.orbit = { yaw, pitch, dist, target };
+    this.orbit = { yaw, pitch, dist, target, fovY: 55 };
     this.seatId = 'free';
     this.backdropKey = '';
     this.layout();
@@ -203,7 +212,7 @@ export class Stage {
   orbitBy(dx: number, dy: number): void {
     if (this.seatId !== 'free') return;
     this.orbit.yaw -= dx * 0.005;
-    this.orbit.pitch = Math.min(1.35, Math.max(-0.05, this.orbit.pitch + dy * 0.004));
+    this.orbit.pitch = Math.min(1.35, Math.max(-0.6, this.orbit.pitch + dy * 0.004));
     this.layout();
   }
 
@@ -420,6 +429,12 @@ export class Stage {
       p.x = e.clientX;
       p.y = e.clientY;
       moved = Math.max(moved, Math.hypot(e.clientX - start.x, e.clientY - start.y));
+      // 어느 관람석에서든 끌면 지금 화면에서 그대로 3D 자유 시점으로 넘어가 돌린다
+      if (this.seatId !== 'free' && pts.size === 1 && moved > 6 && !this.seat.plan) {
+        this.orbitFrom(this.seat);
+        this.seatId = 'free';
+        this.onFreeLook?.();
+      }
       if (this.seatId !== 'free') return;
       if (pts.size === 2) {
         const [a, b] = [...pts.values()];
