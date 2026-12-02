@@ -5,14 +5,25 @@
 
 import { RENDER_STRIDE } from '../sim.ts';
 import type { Vec3 } from '../show.ts';
-import type { BridgeShape, Crossing, Venue } from '../venues.ts';
+import { mulberry32 } from '../rng.ts';
+import { GLOWS, type BridgeShape, type Crossing, type Hill, type Landmark, type Venue } from '../venues.ts';
 
 /** 꼭짓점 하나: 위치(3) 법선(3) 면 위 자리 m(2) 건물 번호·종류(2) */
 export const CITY_STRIDE = 10;
 
-/** 종류: 0 건물, 1 다리 */
+/** 종류: 0 건물(창문), 1 다리, 2 땅(산·언덕·숲), 3 조명받는 겉면(번호가 빛깔) */
 const KIND_BUILDING = 0;
 const KIND_BRIDGE = 1;
+const KIND_TERRAIN = 2;
+const KIND_GLOW = 3;
+
+type V3 = [number, number, number];
+const sub = (a: Vec3, b: Vec3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: Vec3, b: Vec3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (a: Vec3): V3 => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
 
 export interface CityMesh {
   /** 꼭짓점 (CITY_STRIDE개씩, 삼각형 목록) */
@@ -65,6 +76,61 @@ class Builder {
     this.box(a[0] - width / 2, a[0] + width / 2, z0, Math.max(z1, z0 + t), Math.min(a[1], b[1]), Math.max(a[1], b[1]) + t, seed, KIND_BRIDGE);
   }
 
+  /** 삼각형 하나. 법선은 위(땅) 또는 관람석 쪽(겉면)을 보게 뒤집는다. 면 위 세로 자리는 바닥 base에서 잰 높이 */
+  tri(a: Vec3, b: Vec3, c: Vec3, seed: number, kind: number, base = 0, na?: Vec3, nb?: Vec3, nc?: Vec3): void {
+    let n = norm(cross(sub(b, a), sub(c, a)));
+    if (kind === KIND_TERRAIN ? n[1] < 0 : n[2] > 0) n = [-n[0], -n[1], -n[2]];
+    for (const [p, pn] of [[a, na], [b, nb], [c, nc]] as [Vec3, Vec3 | undefined][]) {
+      const m = pn ?? n;
+      this.v.push(p[0], p[1], p[2], m[0], m[1], m[2], p[0] + p[2], p[1] - base, seed, kind);
+    }
+  }
+
+  /** 높이 함수 f(x, z)로 만든 땅. 높이가 거의 0인 칸(평지)은 빼서 물과 땅 그림을 가리지 않는다 */
+  surface(f: (x: number, z: number) => number, x0: number, x1: number, nx: number, z0: number, z1: number, nz: number): void {
+    const dx = (x1 - x0) / nx;
+    const dz = (z1 - z0) / nz;
+    const H: number[] = [];
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) H.push(f(x0 + i * dx, z0 + j * dz));
+    const h = (i: number, j: number) => H[Math.max(0, Math.min(nz, j)) * (nx + 1) + Math.max(0, Math.min(nx, i))];
+    const P = (i: number, j: number): Vec3 => [x0 + i * dx, h(i, j), z0 + j * dz];
+    const N = (i: number, j: number): Vec3 => norm([(h(i - 1, j) - h(i + 1, j)) / (2 * dx), 1, (h(i, j - 1) - h(i, j + 1)) / (2 * dz)]);
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        if (Math.max(h(i, j), h(i + 1, j), h(i, j + 1), h(i + 1, j + 1)) < 0.5) continue;
+        this.tri(P(i, j), P(i + 1, j), P(i + 1, j + 1), 0, KIND_TERRAIN, 0, N(i, j), N(i + 1, j), N(i + 1, j + 1));
+        this.tri(P(i, j), P(i + 1, j + 1), P(i, j + 1), 0, KIND_TERRAIN, 0, N(i, j), N(i + 1, j + 1), N(i, j + 1));
+      }
+    }
+  }
+
+  /** 다각기둥을 층층이 쌓는다 (층마다 아래·위 반지름이 달라 가늘어진다). 꼭대기는 덮는다 */
+  prism(cx: number, cz: number, sides: number, rot: number, tiers: [number, number, number, number][], seed: number, kind: number, base = 0): void {
+    const at = (r: number, k: number, y: number): Vec3 => {
+      const a = rot + (2 * Math.PI * k) / sides;
+      return [cx + r * Math.sin(a), y, cz - r * Math.cos(a)];
+    };
+    for (const [y0, y1, r0, r1] of tiers) {
+      for (let k = 0; k < sides; k++) {
+        const mid = rot + (2 * Math.PI * (k + 0.5)) / sides;
+        const n: Vec3 = [Math.sin(mid), 0, -Math.cos(mid)];
+        this.quad(at(r0, k, y0), at(r0, k + 1, y0), at(r1, k + 1, y1), at(r1, k, y1), n, seed, kind);
+      }
+      // 층 사이 턱 (위층이 좁아지면 보이는 지붕)
+      for (let k = 0; k < sides; k++) this.tri([cx, y1, cz], at(r1, k, y1), at(r1, k + 1, y1), seed, kind === KIND_BUILDING ? KIND_BRIDGE : kind, base);
+    }
+  }
+
+  /** xy 평면(같은 z)에서 a에서 b로 비스듬히 놓인 막대 (트러스·아치 부재) */
+  rod(a: Vec3, b: Vec3, t: number, seed: number, kind = KIND_BRIDGE): void {
+    const d = norm(sub(b, a));
+    const p: Vec3 = [(-d[1] * t) / 2, (d[0] * t) / 2, 0];
+    const h = t / 2;
+    const c = (q: Vec3, s: number, dz: number): Vec3 => [q[0] + p[0] * s, q[1] + p[1] * s, q[2] + dz];
+    for (const dz of [-h, h]) this.quad(c(a, -1, dz), c(b, -1, dz), c(b, 1, dz), c(a, 1, dz), [0, 0, dz < 0 ? -1 : 1], seed, kind);
+    for (const s of [-1, 1]) this.quad(c(a, s, -h), c(b, s, -h), c(b, s, h), c(a, s, h), norm([p[0] * s, p[1] * s, 0]), seed, kind);
+  }
+
   lamp(p: Vec3, rgb: Vec3, size: number, bright: number): void {
     this.lamps.push(p[0], p[1], p[2], size, rgb[0], rgb[1], rgb[2], bright);
   }
@@ -95,24 +161,77 @@ function addBridge(b: Builder, br: BridgeShape): void {
     for (const x of br.piers) b.box(x - 3, x + 3, z - 6, z + 6, 0, deckY - 3, 2, KIND_BRIDGE);
     return;
   }
+  if (br.kind === 'truss') {
+    // 교각 사이마다 W자 트러스: 위·아래 줄, 비스듬한 부재가 번갈아 (양쪽 면)
+    for (const x of br.piers) b.box(x - 3, x + 3, z - 7, z + 7, 0, deckY - 3, 2, KIND_BRIDGE);
+    const top = deckY + br.trussH;
+    for (let i = 0; i + 1 < br.piers.length; i++) {
+      const xa = br.piers[i];
+      const xb = br.piers[i + 1];
+      const n = 6;
+      const step = (xb - xa) / n;
+      for (const side of [-deckDepth / 2, deckDepth / 2]) {
+        const zz = z + side;
+        b.rod([xa + step / 2, top, zz], [xb - step / 2, top, zz], 1.4, 2);
+        for (let k = 0; k < n; k++) {
+          const x0 = xa + k * step;
+          const up = Math.min(Math.max(x0 + step / 2, xa + step / 2), xb - step / 2);
+          b.rod([x0, deckY, zz], [up, top, zz], 1, 2);
+          b.rod([up, top, zz], [x0 + step, deckY, zz], 1, 2);
+        }
+      }
+      for (let x = xa + 20; x < xb; x += 40) b.lamp([x, top + 1, z], WARM, 1.4, 0.45);
+    }
+    return;
+  }
   if (br.kind === 'arch') {
+    // 시드니 하버 브리지처럼: 물가에서 솟는 강철 아치(위·아래 줄과 그 사이 트러스)가 상판을 뚫고 지나가고,
+    // 아치 양 끝에 화강암 탑(파일런) 두 쌍이 선다. 상판은 아치에 매달린다.
     const half = br.span / 2;
-    for (const x of [-half - 30, half + 10]) b.box(x, x + 20, z - 14, z + 14, 0, deckY + 40, 3, KIND_BRIDGE);
-    const arch = (x: number) => deckY + br.rise * 1.6 * (1 - (x / half) ** 2) - 10;
-    const step = 20;
-    for (let x = -half; x < half; x += step) {
-      for (const side of [-1, 1]) b.beam([x, arch(x), z + side * 9], [x + step, arch(x + step), z + side * 9], 6, 4, 4);
-      if (x > -half && Math.abs(x) < half * 0.85) b.box(x - 0.6, x + 0.6, z - 9.6, z - 8.4, deckY, arch(x), 5, KIND_BRIDGE);
+    const topY = deckY + br.rise;
+    const upper = (x: number) => topY - (topY - (deckY + 14)) * (x / half) ** 2;
+    const lower = (x: number) => (topY - 16) * (1 - (x / half) ** 2);
+    for (const sgn of [-1, 1]) {
+      for (const off of [8, 62]) {
+        const x0 = sgn > 0 ? half + off : -half - off - 26;
+        b.box(x0, x0 + 26, z - 24, z + 24, 0, deckY + 40, 3, KIND_BRIDGE);
+        b.box(x0 + 3, x0 + 23, z - 20, z + 20, deckY + 40, deckY + 46, 3, KIND_BRIDGE);
+      }
+    }
+    // 양쪽 접속 다리의 교각
+    for (let x = br.x0 + 30; x < -half - 100; x += 60) b.box(x - 4, x + 4, z - 9, z + 9, 0, deckY - 3, 2, KIND_BRIDGE);
+    for (let x = half + 120; x < br.x1; x += 60) b.box(x - 4, x + 4, z - 9, z + 9, 0, deckY - 3, 2, KIND_BRIDGE);
+    const n = 20;
+    const step = br.span / n;
+    for (const side of [-13, 13]) {
+      const zz = z + side;
+      for (let k = 0; k < n; k++) {
+        const xa = -half + k * step;
+        const xb = xa + step;
+        b.rod([xa, upper(xa), zz], [xb, upper(xb), zz], 3, 4);
+        b.rod([xa, lower(xa), zz], [xb, lower(xb), zz], 4, 4);
+        b.rod([xb, lower(xb), zz], [xb, upper(xb), zz], 1.6, 4);
+        b.rod(k % 2 ? [xa, lower(xa), zz] : [xa, upper(xa), zz], k % 2 ? [xb, upper(xb), zz] : [xb, lower(xb), zz], 1.2, 4);
+        // 상판을 매다는 줄 (아래 줄이 상판보다 높은 곳만)
+        if (lower(xb) > deckY + 2) b.rod([xb, deckY, zz], [xb, lower(xb), zz], 0.8, 5);
+      }
+      // 아치 윗줄을 따라 늘어선 조명
+      for (let k = 0; k <= n * 2; k++) {
+        const x = -half + (k * step) / 2;
+        b.lamp([x, upper(x) + 2.5, zz], [1, 0.9, 0.75], 1.3, 0.4);
+      }
     }
     return;
   }
   // 현수교: 주탑과 늘어진 케이블, 주탑 꼭대기 항공등
   const [t0, t1] = br.towers;
   const top = deckY + br.towerH;
+  if (br.doubleDeck) b.box(br.x0, br.x1, z - deckDepth / 2, z + deckDepth / 2, deckY - 14, deckY - 11, 1, KIND_BRIDGE);
   for (const x of br.towers) {
     b.box(x - 6, x + 6, z - 14, z - 8, 0, top, 6, KIND_BRIDGE);
     b.box(x - 6, x + 6, z + 8, z + 14, 0, top, 6, KIND_BRIDGE);
     b.box(x - 6, x + 6, z - 14, z + 14, top - 8, top, 6, KIND_BRIDGE);
+    if (br.doubleDeck) b.box(x - 6, x + 6, z - 14, z + 14, deckY - 20, deckY - 14, 6, KIND_BRIDGE);
     b.lamp([x, top + 3, z], [1, 0.15, 0.1], 2.4, 0.7);
   }
   const mid = (t0 + t1) / 2;
@@ -123,11 +242,145 @@ function addBridge(b: Builder, br: BridgeShape): void {
     return Math.max(deckY + 2, top - out * 0.25);
   };
   const step = 25;
+  // 광안대교처럼 케이블 전체가 빛나는 조명: 구간마다 빛깔이 바뀐다 (빨강→주황→금빛→하늘→파랑→보라)
+  const RAINBOW = ['red', 'amber', 'gold', 'cyan', 'blue', 'skytree'].map((g) => GLOWS.indexOf(g as (typeof GLOWS)[number]));
   for (let x = t0 - 450; x < t1 + 450; x += step) {
+    const band = RAINBOW[Math.floor(((x - t0 + 450) / (t1 - t0 + 900)) * RAINBOW.length) % RAINBOW.length];
     for (const side of [-11, 11]) {
-      b.beam([x, sag(x), z + side], [x + step, sag(x + step), z + side], 1.2, 1.2, 7);
-      // 케이블 따라 조명 (밤 다리의 빛줄)
-      b.lamp([x, sag(x) + 1, z + side], [0.75, 0.85, 1], 1.1, 0.35);
+      const a: Vec3 = [x, sag(x), z + side];
+      const c: Vec3 = [x + step, sag(x + step), z + side];
+      if (br.rainbow) {
+        b.rod(a, c, 1.6, band, KIND_GLOW);
+        // 늘어뜨린 줄도 몇 가닥 빛난다
+        if (x % 50 === 0 && Math.abs(x - t0) > 10 && Math.abs(x - t1) > 10) b.rod([x, deckY, z + side], [x, sag(x), z + side], 0.5, band, KIND_GLOW);
+      } else {
+        b.rod(a, c, 1.2, 7);
+        // 케이블 따라 조명 (밤 다리의 빛줄)
+        b.lamp([x, sag(x) + 1, z + side], [0.75, 0.85, 1], 1.1, 0.35);
+      }
+    }
+  }
+  if (br.rainbow) {
+    // 상판 옆면을 따라 이어진 빛줄
+    for (let x = br.x0; x < br.x1; x += 100) b.lamp([x, deckY - 1, z - deckDepth / 2], [0.6, 0.8, 1], 2, 0.5);
+  }
+}
+
+/** 멀리 둘러싼 산줄기: 능선 점을 따라 앞뒤로 부풀린 3D 지형 (잔주름은 자리만으로 정해진다) */
+function addRidge(b: Builder, ridge: [number, number][], z: number, depth: number, seed: number): void {
+  const x0 = ridge[0][0];
+  const x1 = ridge[ridge.length - 1][0];
+  const top = (x: number): number => {
+    for (let i = 0; i + 1 < ridge.length; i++) {
+      const [ax, ay] = ridge[i];
+      const [bx, by] = ridge[i + 1];
+      if (x <= bx) {
+        const t = (x - ax) / (bx - ax || 1);
+        // 매끄럽게 이어서 꺾인 선이 보이지 않게
+        return ay + (by - ay) * (t * t * (3 - 2 * t));
+      }
+    }
+    return ridge[ridge.length - 1][1];
+  };
+  const f = (x: number, zz: number): number => {
+    const s = (zz - z) / depth;
+    if (Math.abs(s) >= 1) return 0;
+    const ends = Math.min(1, (x - x0) / 300, (x1 - x) / 300);
+    if (ends <= 0) return 0;
+    const h = top(x) * ends;
+    // 잔주름: 격자(45m)보다 훨씬 긴 물결만 써서 톱니처럼 보이지 않게
+    const rough = 1 + 0.1 * Math.sin(x / 260 + seed) * Math.sin(zz / 190 + seed * 2) + 0.05 * Math.sin(x / 140 + zz / 170);
+    return h * (1 - s * s) ** 0.9 * rough;
+  };
+  const span = x1 - x0;
+  b.surface(f, x0, x1, Math.min(220, Math.ceil(span / 45)), z - depth, z + depth, 16);
+}
+
+function addHill(b: Builder, h: Hill): void {
+  const f = (x: number, z: number): number => {
+    const r = Math.hypot((x - h.x) / h.rx, (z - h.z) / h.rz);
+    if (r >= 1) return 0;
+    const bump = (Math.cos(Math.PI * r) + 1) / 2;
+    return h.height * bump * (1 + 0.08 * Math.sin(x / 41 + z / 57) * (1 - bump));
+  };
+  b.surface(f, h.x - h.rx, h.x + h.rx, 40, h.z - h.rz, h.z + h.rz, 40);
+}
+
+/** 언덕 위에 선 탑은 언덕 높이에서 시작한다 */
+function groundAt(hills: Hill[], x: number, z: number): number {
+  let y = 0;
+  for (const h of hills) {
+    const r = Math.hypot((x - h.x) / h.rx, (z - h.z) / h.rz);
+    if (r < 1) y = Math.max(y, (h.height * (Math.cos(Math.PI * r) + 1)) / 2);
+  }
+  return y;
+}
+
+function addLandmark(b: Builder, lm: Landmark, hills: Hill[], index: number): void {
+  if (lm.kind === 'tower') {
+    const g = groundAt(hills, lm.x, lm.z);
+    const glow = lm.glow ? GLOWS.indexOf(lm.glow) : -1;
+    const from = lm.glowFrom ?? 0;
+    // glowFrom 아래 층은 창문 건물, 그 위는 조명받는 겉면
+    const lower = lm.tiers.filter((t) => t[0] < from || glow < 0).map((t): [number, number, number, number] => [g + t[0], g + Math.min(t[1], glow < 0 ? t[1] : from), t[2], t[3]]);
+    const upper = glow < 0 ? [] : lm.tiers.filter((t) => t[1] > from).map((t): [number, number, number, number] => [g + Math.max(t[0], from), g + t[1], t[2], t[3]]);
+    if (lower.length) b.prism(lm.x, lm.z, lm.sides, lm.rot ?? 0, lower, 300 + index, KIND_BUILDING, g);
+    if (upper.length) b.prism(lm.x, lm.z, lm.sides, lm.rot ?? 0, upper, glow, KIND_GLOW, g);
+    const h = g + lm.tiers[lm.tiers.length - 1][1];
+    if (lm.topLamp !== false) b.lamp([lm.x, h + 2, lm.z], [1, 0.12, 0.08], 2.4, 0.7);
+    return;
+  }
+  if (lm.kind === 'trees') {
+    const rnd = mulberry32(500 + index);
+    for (let i = 0; i < lm.count; i++) {
+      const x = lm.x0 + rnd() * (lm.x1 - lm.x0);
+      const z = lm.z0 + rnd() * (lm.z1 - lm.z0);
+      const g = groundAt(hills, x, z);
+      const h = lm.height * (0.6 + rnd() * 0.7);
+      const r = h * 0.28;
+      const apex: Vec3 = [x, g + h, z];
+      for (let k = 0; k < 5; k++) {
+        const a0 = (2 * Math.PI * k) / 5;
+        const a1 = (2 * Math.PI * (k + 1)) / 5;
+        b.tri([x + r * Math.sin(a0), g + h * 0.15, z - r * Math.cos(a0)], [x + r * Math.sin(a1), g + h * 0.15, z - r * Math.cos(a1)], apex, 0, KIND_TERRAIN);
+      }
+    }
+    return;
+  }
+  // 조개껍데기 지붕: 뒤쪽 반원 바닥에서 앞으로 기운 뾰족한 꼭대기까지 휘어진 껍데기
+  const glow = GLOWS.indexOf(lm.glow);
+  const fx = Math.sin(lm.facing);
+  const fz = -Math.cos(lm.facing);
+  if (lm.podium) {
+    const [x0, x1, z0, z1, h] = lm.podium;
+    b.box(x0, x1, z0, z1, 0, h, 7, KIND_BRIDGE);
+  }
+  const base = lm.podium?.[4] ?? 0;
+  for (const [cx, cz, h, w] of lm.shells) {
+    const U = 10;
+    const V = 8;
+    const P = (u: number, v: number): Vec3 => {
+      const a = Math.PI * u;
+      // 바닥: 옆으로 −w/2..w/2, 뒤로 볼록
+      const side = -Math.cos(a) * (w / 2);
+      const back = Math.sin(a) * w * 0.55;
+      const bx = cx + side * -fz - back * fx;
+      const bz = cz + side * fx - back * fz;
+      // 꼭대기: 앞쪽으로 기울어져 있다
+      const ax = cx + fx * w * 0.35;
+      const az = cz + fz * w * 0.35;
+      const bulge = Math.sin(Math.PI * v) * Math.sin(a) * w * 0.12;
+      return [bx + (ax - bx) * v - fx * bulge, base + h * (1 - (1 - v) ** 1.6), bz + (az - bz) * v - fz * bulge];
+    };
+    for (let i = 0; i < U; i++) {
+      for (let j = 0; j < V; j++) {
+        const a = P(i / U, j / V);
+        const bb = P((i + 1) / U, j / V);
+        const c = P((i + 1) / U, (j + 1) / V);
+        const d = P(i / U, (j + 1) / V);
+        b.tri(a, bb, c, glow, KIND_GLOW, base);
+        b.tri(a, c, d, glow, KIND_GLOW, base);
+      }
     }
   }
 }
@@ -173,6 +426,19 @@ export function buildCityMesh(venue: Venue): CityMesh {
   });
   addBridge(b, venue.bridge);
   for (const c of venue.crossings ?? []) addCrossing(b, c);
+  const hills = venue.hills ?? [];
+  venue.mountains?.forEach((m, i) => {
+    const peak = Math.max(...m.ridge.map((p) => p[1]));
+    addRidge(b, m.ridge, m.z, m.depth ?? Math.max(250, peak * 2.2), 7 + i);
+  });
+  for (const h of hills) addHill(b, h);
+  venue.landmarks?.forEach((lm, i) => addLandmark(b, lm, hills, i));
+  for (const row of venue.lampRows ?? []) {
+    const [ax, az] = row.from;
+    const [bx, bz] = row.to;
+    const n = Math.max(1, Math.floor(Math.hypot(bx - ax, bz - az) / row.gap));
+    for (let i = 0; i <= n; i++) b.lamp([ax + ((bx - ax) * i) / n, row.y, az + ((bz - az) * i) / n], row.rgb, row.size, row.bright);
+  }
   return b.done();
 }
 
@@ -181,8 +447,8 @@ export function buildCityMesh(venue: Venue): CityMesh {
  * out에 RENDER_STRIDE개씩 채우고 개수를 돌려준다.
  */
 export function writeCityTraffic(venue: Venue, t: number, out: Float32Array): number {
-  const roads: { z: number; y: number }[] = [];
-  if (venue.farShoreZ !== null) roads.push({ z: venue.farShoreZ + 25, y: 4 });
+  const roads: { z: number; y: number }[] = venue.roads ? [...venue.roads] : [];
+  if (!venue.roads && venue.farShoreZ !== null) roads.push({ z: venue.farShoreZ + 25, y: 4 });
   const L = 6000;
   let k = 0;
   for (const road of roads) {

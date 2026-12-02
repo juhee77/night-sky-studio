@@ -1,6 +1,6 @@
-// 무대. 세계의 불꽃축제 장소를 본뜬 세 곳:
-//   강변 도시와 다리 (서울 한강), 항구와 아치 다리 (시드니 항구), 해변과 바다 위 다리 (부산 광안리)
-// 건물과 다리는 직접 만든 단순한 덩어리이고, 실제 건물이나 축제의 모습을 그대로 본뜨지 않는다.
+// 무대. 세계의 불꽃축제 장소를 본뜬 곳들 (한강 여의도, 시드니 항구, 부산 광안리, 도쿄 스미다강, 나가오카 시나노강, 초고층 도심, 산 호수).
+// 그 장소를 알아보게 하는 지형지물(아치 다리, 오페라하우스, 광안대교, 스카이트리, 남산타워, 둔치와 둑, 산줄기)은
+// 실제 크기를 따라 단순한 입체로 만든다. 나머지 건물은 자리만으로 정해지는 덩어리이고, 거리는 손으로 줄여 옮긴 것이다.
 
 import type { Camera } from './camera.ts';
 import { mulberry32 } from './rng.ts';
@@ -25,7 +25,9 @@ export interface Seat extends Camera {
 export type BridgeShape =
   | { kind: 'girder'; z: number; deckY: number; x0: number; x1: number; piers: number[] }
   | { kind: 'arch'; z: number; deckY: number; x0: number; x1: number; span: number; rise: number }
-  | { kind: 'suspension'; z: number; deckY: number; x0: number; x1: number; towers: number[]; towerH: number }
+  | { kind: 'suspension'; z: number; deckY: number; x0: number; x1: number; towers: number[]; towerH: number; doubleDeck?: boolean; rainbow?: boolean }
+  /** 철골 트러스 다리: 교각 사이마다 높이 trussH의 W자 트러스 (나가오카 오하시처럼) */
+  | { kind: 'truss'; z: number; deckY: number; x0: number; x1: number; piers: number[]; trussH: number }
   /** 다리 없음 (지도에서 고른 무대) */
   | { kind: 'none'; z: number; deckY: number; x0: number; x1: number };
 
@@ -47,10 +49,58 @@ export interface Venue {
   launchers: Launcher[];
   /** 실전 모드의 허가: 바지선을 묶어 둘 수 있는 물 위 구역 [x0, z0, x1, z1]과 띄울 수 있는 척수 */
   permit: { zones: [number, number, number, number][]; maxBarges: number };
-  /** 멀리 둘러싼 산 능선: z 거리와 [x, 높이] 점들 */
-  mountains?: { z: number; ridge: [number, number][] }[];
+  /** 멀리 둘러싼 산 능선: z 거리와 [x, 높이] 점들. 3D 지형으로 앞뒤 depth m 폭의 산줄기가 된다 */
+  mountains?: { z: number; ridge: [number, number][]; depth?: number }[];
+  /** 둥근 언덕·산 하나 (남산처럼 꼭대기에 탑을 세울 수 있다) */
+  hills?: Hill[];
+  /** 그 장소를 알아보게 하는 건물과 탑 */
+  landmarks?: Landmark[];
+  /** 물 위로 튀어나온 땅 (시드니 오페라하우스가 선 곶처럼): 평면도 꼭짓점 [x, z] */
+  land?: [number, number][][];
+  /** 물가와 둑 사이 둔치처럼 땅 색이 다른 띠: z0부터 z1까지 */
+  banks?: { z0: number; z1: number; color: string }[];
+  /** 늘어선 불빛 (강변 산책로 가로등, 등불 줄) */
+  lampRows?: LampRow[];
+  /** 차가 다니는 길 (차 불빛). 없으면 건너편 강가 도로 하나 */
+  roads?: { z: number; y: number }[];
+  /** 모래사장에 밀려오는 파도 거품 */
+  surf?: boolean;
   /** 강을 가로지르는 다리들 (남북 방향, 3D 도시로만 그린다) */
   crossings?: Crossing[];
+}
+
+export interface Hill {
+  x: number;
+  z: number;
+  /** 동서·남북 반지름 (m) */
+  rx: number;
+  rz: number;
+  height: number;
+}
+
+/** 빛깔: 조명을 받는 건물 겉면 (셰이더의 색표와 같은 순서) */
+export const GLOWS = ['warm', 'gold', 'white', 'skytree', 'red', 'cyan', 'amber', 'blue'] as const;
+export type Glow = (typeof GLOWS)[number];
+
+/** 층을 쌓은 탑: 아래에서 위로 [바닥 높이, 꼭대기 높이, 아래 반지름, 위 반지름] */
+export type Tier = [number, number, number, number];
+
+export type Landmark =
+  /** 다각기둥을 쌓은 탑·빌딩. glow가 있으면 조명을 받은 겉면, 없으면 창문 */
+  | { kind: 'tower'; name: string; x: number; z: number; sides: number; rot?: number; tiers: Tier[]; glow?: Glow; glowFrom?: number; topLamp?: boolean }
+  /** 오페라하우스처럼 조개껍데기 지붕: 껍데기마다 [x, z, 높이, 폭], facing은 열린 쪽 방향(라디안, 0이면 관람석 쪽 −z) */
+  | { kind: 'shells'; name: string; shells: [number, number, number, number][]; facing: number; glow: Glow; podium?: [number, number, number, number, number] }
+  /** 숲: 범위 안에 뾰족한 나무를 count그루 */
+  | { kind: 'trees'; name: string; x0: number; x1: number; z0: number; z1: number; count: number; height: number };
+
+export interface LampRow {
+  from: [number, number];
+  to: [number, number];
+  y: number;
+  gap: number;
+  rgb: Vec3;
+  size: number;
+  bright: number;
 }
 
 /** 강을 가로지르는 다리: x 자리에서 z0부터 z1까지 */
@@ -98,6 +148,13 @@ const plan = (eyeZ: number, targetZ: number): Seat => ({
   label: '위에서 보기', eye: [0, 900, eyeZ], target: [0, 0, targetZ], fovY: 50, plan: true,
 });
 
+/** 강가를 따라 늘어선 불빛 한 줄 */
+const lamps = (x0: number, x1: number, z: number, y: number, gap: number, rgb: Vec3, size = 1.4, bright = 0.5): LampRow => ({
+  from: [x0, z], to: [x1, z], y, gap, rgb, size, bright,
+});
+const WARM_LAMP: Vec3 = [1, 0.78, 0.5];
+const SQ = Math.PI / 4;
+
 const barges = (pos: Vec3[]): Launcher[] => pos.map((p, i) => ({ id: `barge-${i + 1}`, kind: 'barge', pos: p }));
 
 export const RIVER_CITY: Venue = {
@@ -113,6 +170,8 @@ export const RIVER_CITY: Venue = {
     { z: 1150, min: 40, max: 160, gap: 30 },
   ]),
   bridge: { kind: 'girder', z: 260, deckY: 18, x0: -2000, x1: 2000, piers: Array.from({ length: 31 }, (_, i) => -1800 + i * 120) },
+  // 도시를 둘러싼 산 (강변 도시는 멀리 산이 겹겹이 보인다)
+  mountains: [{ z: 4500, ridge: [[-6000, 150], [-3000, 450], [-1000, 300], [1500, 550], [4000, 350], [6500, 120]] }],
   seats: {
     'front-near': { label: '정면 강가', eye: [0, 8, -650], target: [0, 170, 0], fovY: 50 },
     'front-far': { label: '정면 멀리', eye: [0, 8, -1500], target: [0, 150, 0], fovY: 50 },
@@ -143,7 +202,21 @@ export const HARBOUR: Venue = {
     { z: 1500, min: 30, max: 90, gap: 40, from: 200, to: 2600 },
   ]),
   // 크게 휜 강철 아치. 새해 쇼에서 다리 위 나이아가라가 흘러내린다.
+  // 시드니 하버 브리지: 경간 503m, 아치 꼭대기 물 위 134m, 상판 49m, 양 끝 화강암 탑 89m.
   bridge: { kind: 'arch', z: 520, deckY: 50, x0: -1100, x1: 900, span: 500, rise: 85 },
+  // 다리 왼쪽 앞으로 튀어나온 곶(베넬롱 포인트)에 오페라하우스, 건너편 도심에 시드니 타워
+  land: [[[-1000, 1100], [-300, 1100], [-330, 480], [-380, 270], [-480, 225], [-610, 260], [-720, 440], [-1000, 600]]],
+  landmarks: [
+    {
+      kind: 'shells', name: '오페라하우스', facing: 0, glow: 'white', podium: [-570, -390, 280, 480, 9],
+      shells: [
+        [-520, 340, 30, 36], [-520, 385, 52, 50], [-520, 435, 64, 58], [-520, 475, 40, 44],
+        [-440, 335, 24, 30], [-440, 375, 42, 42], [-440, 418, 52, 48], [-440, 455, 32, 36],
+      ],
+    },
+    { kind: 'tower', name: '시드니 타워', x: -700, z: 1480, sides: 10, tiers: [[0, 250, 4, 4], [250, 262, 15, 17], [262, 280, 17, 15], [280, 309, 1.8, 0.3]], glow: 'gold', glowFrom: 250 },
+  ],
+  lampRows: [lamps(-1600, 2200, 1110, 5, 14, WARM_LAMP)],
   seats: {
     'front-near': { label: '정면 물가', eye: [0, 10, -710], target: [0, 170, 80], fovY: 50 },
     'front-far': { label: '정면 멀리', eye: [0, 10, -1600], target: [0, 150, 80], fovY: 50 },
@@ -156,8 +229,8 @@ export const HARBOUR: Venue = {
     { id: 'bridge', kind: 'bridge', pos: [0, 50, 518], from: [-250, 50, 518], to: [250, 50, 518] },
     { id: 'ground', kind: 'frame', pos: [0, 0, -380] },
   ],
-  // 항구 안쪽, 아치 다리 앞
-  permit: { zones: [[-1000, -350, 1000, 420]], maxBarges: 6 },
+  // 항구 안쪽, 아치 다리 앞 (오페라하우스 곶은 빼고)
+  permit: { zones: [[-300, -350, 1000, 420], [-1000, -350, -300, 150]], maxBarges: 6 },
 };
 
 export const BEACH: Venue = {
@@ -172,8 +245,19 @@ export const BEACH: Venue = {
     { z: 2600, min: 60, max: 260, gap: 30, from: -3400, to: -1300, tallChance: 0.25 },
     { z: 2900, min: 50, max: 200, gap: 40, from: 1200, to: 3400, tallChance: 0.2 },
   ]),
-  // 바다를 가로지르는 현수교: 주탑 두 개와 늘어진 케이블.
-  bridge: { kind: 'suspension', z: 900, deckY: 30, x0: -2600, x1: 2600, towers: [-450, 450], towerH: 110 },
+  // 광안대교: 2층 현수교, 주경간 500m, 주탑 물 위 116m. 밤에는 케이블을 따라 빛깔이 바뀌는 조명.
+  bridge: { kind: 'suspension', z: 900, deckY: 30, x0: -2600, x1: 2600, towers: [-250, 250], towerH: 86, doubleDeck: true, rainbow: true },
+  surf: true,
+  // 왼쪽 멀리 해운대 마린시티 초고층 숲, 그 뒤 장산. 오른쪽은 숲이 덮인 이기대 언덕
+  landmarks: [
+    { kind: 'tower', name: '마린시티 1', x: -2250, z: 2450, sides: 8, tiers: [[0, 300, 24, 20]] },
+    { kind: 'tower', name: '마린시티 2', x: -2080, z: 2520, sides: 8, tiers: [[0, 292, 22, 19]] },
+    { kind: 'tower', name: '마린시티 3', x: -2420, z: 2560, sides: 8, tiers: [[0, 256, 22, 18]] },
+    { kind: 'tower', name: '엘시티', x: -3300, z: 3000, sides: 6, tiers: [[0, 411, 26, 20]] },
+    { kind: 'trees', name: '이기대 숲', x0: 1300, x1: 3100, z0: 1300, z1: 2000, count: 260, height: 16 },
+  ],
+  hills: [{ x: 2200, z: 1650, rx: 950, rz: 450, height: 110 }],
+  mountains: [{ z: 5200, ridge: [[-6500, 80], [-4800, 420], [-3800, 634], [-2800, 420], [-1600, 120]] }],
   seats: {
     'front-near': { label: '모래사장', eye: [0, 3, -640], target: [0, 170, 120], fovY: 50 },
     'front-far': { label: '해변 뒤 거리', eye: [0, 12, -1300], target: [0, 150, 120], fovY: 50 },
@@ -203,6 +287,16 @@ export const NARROW_RIVER: Venue = {
     { z: 520, min: 40, max: 120, gap: 20, tallChance: 0.12 },
   ]),
   bridge: { kind: 'girder', z: 120, deckY: 12, x0: -900, x1: 900, piers: Array.from({ length: 13 }, (_, i) => -720 + i * 120) },
+  // 낮은 동네 위로 솟은 도쿄 스카이트리(634m, 전망대 350m·450m, 밤에는 옅은 하늘빛),
+  // 강가에 금빛 아사히 맥주 빌딩, 강둑을 따라 등불(초롱) 줄
+  landmarks: [
+    {
+      kind: 'tower', name: '도쿄 스카이트리', x: 650, z: 1250, sides: 12, glow: 'skytree',
+      tiers: [[0, 50, 34, 30], [50, 340, 30, 14], [340, 375, 22, 22], [375, 445, 12, 11], [445, 455, 15, 15], [455, 495, 9, 7], [495, 634, 5, 1.2]],
+    },
+    { kind: 'tower', name: '아사히 맥주 빌딩', x: -230, z: 240, sides: 4, rot: SQ, tiers: [[0, 100, 24, 24], [100, 106, 22, 20]], glow: 'gold', topLamp: false },
+  ],
+  lampRows: [lamps(-1400, 1400, 166, 4, 6, [1, 0.5, 0.2], 1.6, 0.55)],
   seats: {
     'front-near': { label: '강둑 바로 앞', eye: [0, 6, -250], target: [0, 110, -10], fovY: 55 },
     'front-far': { label: '동네 골목 끝', eye: [120, 8, -520], target: [0, 100, -10], fovY: 50 },
@@ -221,15 +315,27 @@ export const GRAND_RIVER: Venue = {
   id: 'grand-river',
   label: '넓은 강변 초대형 축제',
   place: '일본 나가오카 시나노강',
-  // 강폭이 2km를 넘는다. 바지선을 길게 한 줄로 늘어세우고 아주 큰 알을 쏜다.
-  farShoreZ: 1400,
-  nearShoreZ: -900,
-  nearGround: '#05060c',
+  // 둑과 둑 사이가 2km를 넘는다. 물길은 1km쯤이고 양쪽은 넓은 풀밭 둔치다 (관람석은 이쪽 둔치).
+  // 바지선(실제로는 둔치와 물가)에 길게 늘어세우고 아주 큰 알을 쏜다.
+  farShoreZ: 380,
+  nearShoreZ: -700,
+  nearGround: '#06090a',
+  banks: [{ z0: 380, z1: 1400, color: '#06090a' }],
   buildings: buildSkyline(73, [
     { z: 1450, min: 10, max: 35, gap: 25 },
     { z: 1800, min: 20, max: 60, gap: 60 },
   ]),
-  bridge: { kind: 'girder', z: 900, deckY: 20, x0: -3000, x1: 3000, piers: Array.from({ length: 41 }, (_, i) => -2400 + i * 120) },
+  // 나가오카 오하시처럼 W자 철골 트러스가 이어진 긴 다리
+  bridge: { kind: 'truss', z: 900, deckY: 20, x0: -1300, x1: 1300, piers: Array.from({ length: 27 }, (_, i) => -1300 + i * 100), trussH: 13 },
+  mountains: [
+    // 양쪽 둑 (둔치 끝을 따라 길게)
+    { z: 1420, ridge: [[-7000, 9], [7000, 9]], depth: 28 },
+    { z: -1680, ridge: [[-7000, 9], [7000, 9]], depth: 28 },
+    // 동쪽 히가시야마 산줄기와 멀리 에치고 산맥
+    { z: 4200, ridge: [[-1500, 60], [800, 220], [2600, 380], [4200, 520], [6500, 420], [9000, 120]] },
+    { z: 11000, ridge: [[-14000, 300], [-9000, 900], [-4000, 1200], [1000, 1500], [6000, 1100], [12000, 1700], [16000, 400]], depth: 2400 },
+  ],
+  lampRows: [lamps(-3000, 3000, -1680, 12, 30, WARM_LAMP, 1.4, 0.4), lamps(-3000, 3000, 1420, 12, 30, WARM_LAMP, 1.4, 0.4)],
   seats: {
     'front-near': { label: '강변 둔치', eye: [0, 8, -910], target: [0, 220, 0], fovY: 55 },
     'front-far': { label: '둑 위 멀리', eye: [0, 18, -1700], target: [0, 200, 0], fovY: 50 },
@@ -240,7 +346,7 @@ export const GRAND_RIVER: Venue = {
   launchers: [
     ...barges([[-1000, 0, 0], [-600, 0, 0], [-200, 0, 0], [200, 0, 0], [600, 0, 0], [1000, 0, 0]]),
     { id: 'bridge', kind: 'bridge', pos: [0, 20, 898], from: [-800, 20, 898], to: [800, 20, 898] },
-    { id: 'ground', kind: 'frame', pos: [0, 0, -500] },
+    { id: 'ground', kind: 'frame', pos: [0, 0, -330] },
   ],
   permit: { zones: [[-1600, -350, 1600, 350]], maxBarges: 8 },
 };
@@ -258,11 +364,15 @@ export const SKYSCRAPER: Venue = {
       { z: 760, min: 40, max: 140, gap: 14, tallChance: 0.25 },
       { z: 980, min: 90, max: 260, gap: 30, from: -1400, to: 1400, tallChance: 0.3 },
     ]),
-    // 하늘을 찌르는 탑 (단순한 기둥 세 단)
-    { x0: -30, x1: 30, z: 900, height: 520, windows: Array.from({ length: 40 }, (_, k): [number, number] => [-26 + (k % 8) * 7, 20 + Math.floor(k / 8) * 95]) },
-    { x0: -14, x1: 14, z: 899, height: 720, windows: [] },
-    { x0: -4, x1: 4, z: 898, height: 830, windows: [] },
   ],
+  // 부르즈 할리파처럼 층마다 물러나며 가늘어지는 828m 탑. 위쪽 첨탑은 조명으로 빛난다.
+  landmarks: [
+    {
+      kind: 'tower', name: '초고층 탑', x: 0, z: 930, sides: 6, glow: 'white', glowFrom: 600,
+      tiers: [[0, 160, 48, 42], [160, 300, 40, 34], [300, 420, 32, 26], [420, 520, 24, 19], [520, 600, 17, 13], [600, 680, 11, 7], [680, 828, 5, 0.8]],
+    },
+  ],
+  lampRows: [lamps(-1400, 1400, 705, 3, 12, [0.4, 0.9, 1], 1.4, 0.5)],
   bridge: { kind: 'girder', z: 450, deckY: 16, x0: -1400, x1: 1400, piers: Array.from({ length: 21 }, (_, i) => -1200 + i * 120) },
   seats: {
     'front-near': { label: '수변 산책로', eye: [0, 6, -530], target: [0, 230, 300], fovY: 55 },
@@ -289,9 +399,15 @@ export const MOUNTAIN_LAKE: Venue = {
   buildings: buildSkyline(97, [{ z: 1650, min: 6, max: 18, gap: 120, from: -1500, to: 1500 }]),
   bridge: { kind: 'none', z: 0, deckY: 0, x0: 0, x1: 0 },
   mountains: [
+    // 호수 양옆으로 물가까지 내려오는 산, 건너편 산, 멀리 높은 산
+    { z: 1000, ridge: [[-6000, 500], [-3500, 560], [-2200, 380], [-1300, 140], [-900, 20]], depth: 700 },
+    { z: 1100, ridge: [[900, 20], [1400, 180], [2400, 420], [4000, 600], [6000, 480]], depth: 700 },
     { z: 2600, ridge: [[-6000, 120], [-3600, 420], [-2400, 260], [-1200, 640], [-200, 380], [900, 720], [2100, 330], [3300, 560], [6000, 160]] },
-    { z: 4200, ridge: [[-8000, 300], [-4200, 900], [-1800, 620], [600, 1100], [2600, 700], [5200, 980], [8000, 280]] },
+    { z: 5200, ridge: [[-8000, 300], [-4200, 900], [-1800, 620], [600, 1100], [2600, 700], [5200, 980], [8000, 280]], depth: 1800 },
   ],
+  // 건너편 물가 숲과 마을 불빛
+  landmarks: [{ kind: 'trees', name: '물가 숲', x0: -1600, x1: 1600, z0: 1700, z1: 2000, count: 420, height: 18 }],
+  lampRows: [lamps(-1200, 1200, 1630, 5, 28, WARM_LAMP, 2.6, 0.7)],
   seats: {
     'front-near': { label: '호숫가 잔디밭', eye: [0, 5, -510], target: [0, 170, 100], fovY: 55 },
     'front-far': { label: '호숫가 마을', eye: [200, 12, -1100], target: [0, 160, 100], fovY: 50 },
@@ -324,15 +440,30 @@ export const HANGANG: Venue = {
       { z: 1500, min: 90, max: 200, gap: 40, from: -300, to: 1400, tallChance: 0.25 },
       { z: 2400, min: 40, max: 120, gap: 20, from: -3000, to: 3500 },
     ]),
-    // 여의도 (관람석 뒤): 파크원·IFC·63빌딩과 아파트
+    // 여의도 (관람석 뒤) 아파트
     ...buildSkyline(37, [{ z: -1450, min: 40, max: 110, gap: 25, from: -1800, to: 700 }]),
-    { x0: -540, x1: -490, z: -1560, height: 333, windows: [] },
-    { x0: -460, x1: -420, z: -1520, height: 300, windows: [] },
-    { x0: -940, x1: -895, z: -1380, height: 284, windows: [] },
-    { x0: 860, x1: 925, z: -1040, height: 249, windows: [] },
-    // 남산 위 N서울타워 (산 높이 + 탑)
-    { x0: 1496, x1: 1504, z: 3590, height: 480, windows: [] },
   ],
+  // 여의도: 금빛 63빌딩(249m), 모서리에 붉은 기둥이 선 파크원 두 동(333m·318m), IFC 세 동.
+  // 강 건너 남산(262m) 꼭대기에 N서울타워(236m).
+  landmarks: [
+    { kind: 'tower', name: '63빌딩', x: 892, z: 1010 * -1, sides: 4, rot: SQ, tiers: [[0, 249, 34, 21]], glow: 'gold' },
+    { kind: 'tower', name: '파크원 A', x: -515, z: -1535, sides: 4, rot: SQ, tiers: [[0, 333, 30, 30]] },
+    { kind: 'tower', name: '파크원 B', x: -440, z: -1500, sides: 4, rot: SQ, tiers: [[0, 318, 27, 27]] },
+    ...[[-515, -1535, 21], [-440, -1500, 19]].flatMap(([x, z, r]) =>
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz], k): Landmark => ({
+        kind: 'tower', name: `파크원 붉은 기둥 ${k + 1}`, x: x + sx * r, z: z + sz * r, sides: 4, rot: SQ, tiers: [[0, r > 20 ? 336 : 321, 3, 3]], glow: 'red', topLamp: false,
+      })),
+    ),
+    { kind: 'tower', name: 'IFC 1', x: -918, z: -1358, sides: 4, rot: SQ, tiers: [[0, 284, 26, 24]] },
+    { kind: 'tower', name: 'IFC 2', x: -1010, z: -1300, sides: 4, rot: SQ, tiers: [[0, 220, 24, 22]] },
+    { kind: 'tower', name: 'IFC 3', x: -850, z: -1280, sides: 4, rot: SQ, tiers: [[0, 180, 24, 22]] },
+    {
+      kind: 'tower', name: 'N서울타워', x: 1500, z: 3600, sides: 8, glow: 'white',
+      tiers: [[0, 30, 14, 10], [30, 150, 6, 5], [150, 172, 14, 15], [172, 184, 11, 10], [184, 236, 2.5, 0.5]],
+    },
+  ],
+  hills: [{ x: 1500, z: 3600, rx: 1100, rz: 650, height: 243 }],
+  lampRows: [lamps(-1600, 2600, 566, 3, 20, WARM_LAMP, 1.3, 0.4)],
   bridge: { kind: 'none', z: 0, deckY: 18, x0: 0, x1: 0 },
   crossings: [
     { name: '마포대교', x: -1400, z0: -520, z1: 580, deckY: 18, kind: 'girder' },
@@ -341,8 +472,8 @@ export const HANGANG: Venue = {
     { name: '한강대교', x: 2500, z0: -520, z1: 580, deckY: 16, kind: 'arch' },
   ],
   mountains: [
-    { z: 3600, ridge: [[200, 30], [900, 140], [1300, 225], [1500, 240], [1750, 220], [2300, 120], [3000, 30]] },
-    { z: 9000, ridge: [[-6000, 200], [-3500, 520], [-2000, 760], [-800, 640], [600, 830], [2200, 600], [4000, 700], [6500, 300]] },
+    // 멀리 북한산
+    { z: 9000, ridge: [[-6000, 200], [-3500, 520], [-2000, 760], [-800, 640], [600, 830], [2200, 600], [4000, 700], [6500, 300]], depth: 1600 },
   ],
   seats: {
     'front-near': { label: '여의도 한강공원', eye: [0, 8, -560], target: [150, 170, 0], fovY: 50 },

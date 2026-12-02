@@ -4,7 +4,7 @@ import { decodeShow, encodeShow } from '../src/share.ts';
 import type { Show } from '../src/show.ts';
 import { allowedSizeAt, inPermitZone, siteCheck } from '../src/site.ts';
 import { buildCityMesh } from '../src/render/city.ts';
-import { GRAND_RIVER, MOUNTAIN_LAKE, NARROW_RIVER, SKYSCRAPER, VENUES } from '../src/venues.ts';
+import { GRAND_RIVER, MOUNTAIN_LAKE, NARROW_RIVER, SKYSCRAPER, VENUES, type Landmark } from '../src/venues.ts';
 
 const showAt = (id: string): Show => ({
   version: 1, seed: 1, venue: { preset: id }, launchers: structuredClone(VENUES[id].launchers),
@@ -28,7 +28,8 @@ test('무대마다 성격이 다르다: 좁은 강은 작은 알만, 초대형 �
   const grand = showAt(GRAND_RIVER.id);
   assert.equal(allowedSizeAt(grand, grand.launchers[0]), 10);
   assert.equal(grand.launchers.filter((l) => l.kind === 'barge').length, 6);
-  assert.ok(Math.max(...SKYSCRAPER.buildings.map((b) => b.height)) > 800, '하늘을 찌르는 탑');
+  const top = (lm: Landmark) => (lm.kind === 'tower' ? lm.tiers[lm.tiers.length - 1][1] : 0);
+  assert.ok(Math.max(...(SKYSCRAPER.landmarks ?? []).map(top)) > 800, '하늘을 찌르는 탑');
   assert.equal(MOUNTAIN_LAKE.bridge.kind, 'none');
   assert.ok(!MOUNTAIN_LAKE.launchers.some((l) => l.kind === 'bridge'));
   assert.ok((MOUNTAIN_LAKE.mountains ?? []).length >= 2);
@@ -50,8 +51,27 @@ test('한강 무대: 원효대교에 나이아가라, 강을 가로지르는 다
   assert.equal(br.from![0], br.to![0]);
   assert.ok(Math.abs(br.to![2] - br.from![2]) > 600);
   assert.deepEqual((v.crossings ?? []).map((c) => c.name), ['마포대교', '원효대교', '한강철교', '한강대교']);
-  assert.ok(v.buildings.some((b) => b.height >= 480), 'N서울타워');
+  const tower = v.landmarks?.find((l) => l.name === 'N서울타워');
+  assert.ok(tower && tower.kind === 'tower' && v.hills?.some((h) => h.height + tower.tiers[tower.tiers.length - 1][1] >= 470), 'N서울타워는 남산 위');
   assert.ok(v.seats.ichon && v.seats.bridge && v.seats.tower);
   const mesh = buildCityMesh(v);
   assert.ok(mesh.count > 1000 && mesh.lampCount > 100, `${mesh.count} ${mesh.lampCount}`);
+});
+
+test('무대마다 그 장소를 알아보게 하는 지형지물이 있고, 3D 모형에 빈 값이 없다', () => {
+  const names = (id: string) => (VENUES[id].landmarks ?? []).map((l) => l.name);
+  assert.ok(names('harbour-arch').includes('오페라하우스') && names('harbour-arch').includes('시드니 타워'));
+  assert.equal(VENUES['harbour-arch'].bridge.kind, 'arch');
+  const gwangan = VENUES['beach-bridge'].bridge;
+  assert.ok(gwangan.kind === 'suspension' && gwangan.doubleDeck && gwangan.rainbow, '광안대교는 2층에 무지개 조명');
+  assert.ok(names('narrow-river').includes('도쿄 스카이트리'));
+  assert.equal(GRAND_RIVER.bridge.kind, 'truss');
+  assert.ok((GRAND_RIVER.banks ?? []).length > 0, '나가오카는 넓은 둔치');
+  assert.ok(names('hangang').includes('63빌딩') && names('hangang').includes('N서울타워'));
+  for (const id of Object.keys(VENUES)) {
+    const v = VENUES[id];
+    assert.ok((v.landmarks?.length ?? 0) + (v.mountains?.length ?? 0) + (v.hills?.length ?? 0) > 0, `${id}: 지형지물 없음`);
+    const mesh = buildCityMesh(v);
+    assert.ok(mesh.vertices.every(Number.isFinite) && mesh.lamps.every(Number.isFinite), `${id}: NaN`);
+  }
 });
