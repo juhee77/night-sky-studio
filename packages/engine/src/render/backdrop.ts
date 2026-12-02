@@ -129,7 +129,8 @@ export function paintBackdrop(
   }
   const far = venue.farShoreZ ?? 9000;
   if (venue.farShoreZ !== null) {
-    fillWorld(ctx, m, [[-X, 0, far], [X, 0, far], [X, 0, 5000], [-X, 0, 5000]], w, h, GROUND);
+    // 건너편 땅은 지평선 근처까지 (멀리 둘러싼 산 사이로 하늘이 비치지 않게)
+    fillWorld(ctx, m, [[-X * 3, 0, far], [X * 3, 0, far], [X * 3, 0, 16000], [-X * 3, 0, 16000]], w, h, GROUND);
   }
   fillWorld(ctx, m, [[-X, 0, venue.nearShoreZ], [X, 0, venue.nearShoreZ], [X, 0, far], [-X, 0, far]], w, h, look.water);
   if (venue.farShoreZ === null) {

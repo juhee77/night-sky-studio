@@ -24,8 +24,9 @@ export interface Seat extends Camera {
 /** 다리 모양: 교각 위 상판, 강철 아치, 주탑과 늘어진 케이블 */
 export type BridgeShape =
   | { kind: 'girder'; z: number; deckY: number; x0: number; x1: number; piers: number[] }
-  | { kind: 'arch'; z: number; deckY: number; x0: number; x1: number; span: number; rise: number }
-  | { kind: 'suspension'; z: number; deckY: number; x0: number; x1: number; towers: number[]; towerH: number; doubleDeck?: boolean; rainbow?: boolean }
+  /** 강철 아치. pylons면 양 끝에 돌탑(시드니), 아니면 아치 윤곽을 따라 흰 조명(스미다강 다리처럼) */
+  | { kind: 'arch'; z: number; deckY: number; x0: number; x1: number; span: number; rise: number; pylons?: boolean }
+  | { kind: 'suspension'; z: number; deckY: number; x0: number; x1: number; towers: number[]; towerH: number; doubleDeck?: boolean; /** 밤 조명: 하얀 주탑, 상판 빛띠, 케이블 조명 알 (광안대교) */ lit?: boolean }
   /** 철골 트러스 다리: 교각 사이마다 높이 trussH의 W자 트러스 (나가오카 오하시처럼) */
   | { kind: 'truss'; z: number; deckY: number; x0: number; x1: number; piers: number[]; trussH: number }
   /** 다리 없음 (지도에서 고른 무대) */
@@ -79,7 +80,7 @@ export interface Hill {
 }
 
 /** 빛깔: 조명을 받는 건물 겉면 (셰이더의 색표와 같은 순서) */
-export const GLOWS = ['warm', 'gold', 'white', 'skytree', 'red', 'cyan', 'amber', 'blue'] as const;
+export const GLOWS = ['warm', 'gold', 'white', 'skytree', 'red', 'cyan', 'amber', 'blue', 'stone'] as const;
 export type Glow = (typeof GLOWS)[number];
 
 /** 층을 쌓은 탑: 아래에서 위로 [바닥 높이, 꼭대기 높이, 아래 반지름, 위 반지름] */
@@ -203,15 +204,15 @@ export const HARBOUR: Venue = {
   ]),
   // 크게 휜 강철 아치. 새해 쇼에서 다리 위 나이아가라가 흘러내린다.
   // 시드니 하버 브리지: 경간 503m, 아치 꼭대기 물 위 134m, 상판 49m, 양 끝 화강암 탑 89m.
-  bridge: { kind: 'arch', z: 520, deckY: 50, x0: -1100, x1: 900, span: 500, rise: 85 },
+  bridge: { kind: 'arch', z: 520, deckY: 50, x0: -1100, x1: 900, span: 500, rise: 85, pylons: true },
   // 다리 왼쪽 앞으로 튀어나온 곶(베넬롱 포인트)에 오페라하우스, 건너편 도심에 시드니 타워
-  land: [[[-1000, 1100], [-300, 1100], [-330, 480], [-380, 270], [-480, 225], [-610, 260], [-720, 440], [-1000, 600]]],
+  land: [[[-1000, 1100], [-200, 1100], [-230, 480], [-280, 270], [-380, 225], [-510, 260], [-620, 440], [-1000, 600]]],
   landmarks: [
     {
-      kind: 'shells', name: '오페라하우스', facing: 0, glow: 'white', podium: [-570, -390, 280, 480, 9],
+      kind: 'shells', name: '오페라하우스', facing: 0, glow: 'white', podium: [-470, -290, 280, 480, 9],
       shells: [
-        [-520, 340, 30, 36], [-520, 385, 52, 50], [-520, 435, 64, 58], [-520, 475, 40, 44],
-        [-440, 335, 24, 30], [-440, 375, 42, 42], [-440, 418, 52, 48], [-440, 455, 32, 36],
+        [-420, 340, 30, 36], [-420, 385, 52, 50], [-420, 435, 64, 58], [-420, 475, 40, 44],
+        [-340, 335, 24, 30], [-340, 375, 42, 42], [-340, 418, 52, 48], [-340, 455, 32, 36],
       ],
     },
     { kind: 'tower', name: '시드니 타워', x: -700, z: 1480, sides: 10, tiers: [[0, 250, 4, 4], [250, 262, 15, 17], [262, 280, 17, 15], [280, 309, 1.8, 0.3]], glow: 'gold', glowFrom: 250 },
@@ -230,7 +231,7 @@ export const HARBOUR: Venue = {
     { id: 'ground', kind: 'frame', pos: [0, 0, -380] },
   ],
   // 항구 안쪽, 아치 다리 앞 (오페라하우스 곶은 빼고)
-  permit: { zones: [[-300, -350, 1000, 420], [-1000, -350, -300, 150]], maxBarges: 6 },
+  permit: { zones: [[-200, -350, 1000, 420], [-1000, -350, -200, 150]], maxBarges: 6 },
 };
 
 export const BEACH: Venue = {
@@ -245,8 +246,8 @@ export const BEACH: Venue = {
     { z: 2600, min: 60, max: 260, gap: 30, from: -3400, to: -1300, tallChance: 0.25 },
     { z: 2900, min: 50, max: 200, gap: 40, from: 1200, to: 3400, tallChance: 0.2 },
   ]),
-  // 광안대교: 2층 현수교, 주경간 500m, 주탑 물 위 116m. 밤에는 케이블을 따라 빛깔이 바뀌는 조명.
-  bridge: { kind: 'suspension', z: 900, deckY: 30, x0: -2600, x1: 2600, towers: [-250, 250], towerH: 86, doubleDeck: true, rainbow: true },
+  // 광안대교: 2층 현수교, 주경간 500m, 주탑 물 위 116m. 밤에는 하얀 주탑, 상판 옆 빛띠, 케이블의 자주빛 조명 알.
+  bridge: { kind: 'suspension', z: 900, deckY: 30, x0: -2600, x1: 2600, towers: [-250, 250], towerH: 86, doubleDeck: true, lit: true },
   surf: true,
   // 왼쪽 멀리 해운대 마린시티 초고층 숲, 그 뒤 장산. 오른쪽은 숲이 덮인 이기대 언덕
   landmarks: [
@@ -286,7 +287,8 @@ export const NARROW_RIVER: Venue = {
     { z: 320, min: 25, max: 70, gap: 8 },
     { z: 520, min: 40, max: 120, gap: 20, tallChance: 0.12 },
   ]),
-  bridge: { kind: 'girder', z: 120, deckY: 12, x0: -900, x1: 900, piers: Array.from({ length: 13 }, (_, i) => -720 + i * 120) },
+  // 강을 한 번에 건너는 낮은 강철 아치 다리: 밤에는 아치 윤곽을 따라 흰 조명이 줄지어 물에 길게 비친다
+  bridge: { kind: 'arch', z: 120, deckY: 12, x0: -500, x1: 500, span: 300, rise: 34 },
   // 낮은 동네 위로 솟은 도쿄 스카이트리(634m, 전망대 350m·450m, 밤에는 옅은 하늘빛),
   // 강가에 금빛 아사히 맥주 빌딩, 강둑을 따라 등불(초롱) 줄
   landmarks: [

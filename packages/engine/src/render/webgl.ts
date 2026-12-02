@@ -140,12 +140,13 @@ void main() {
     int k = int(vInfo.x + 0.5);
     vec3 tone = k == 0 ? vec3(1.0, 0.78, 0.5)      // warm
       : k == 1 ? vec3(1.0, 0.72, 0.28)             // gold
-      : k == 2 ? vec3(0.95, 0.93, 0.86)            // white
-      : k == 3 ? vec3(0.55, 0.75, 1.0)             // skytree
+      : k == 2 ? vec3(1.0, 0.92, 0.78)             // white (투광등의 크림빛)
+      : k == 3 ? vec3(0.75, 1.15, 1.6)             // skytree (사진처럼 밝은 하늘빛)
       : k == 4 ? vec3(1.0, 0.2, 0.15)              // red
       : k == 5 ? vec3(0.4, 0.9, 1.0)               // cyan
       : k == 6 ? vec3(1.0, 0.55, 0.15)             // amber
-      : vec3(0.35, 0.5, 1.0);                      // blue
+      : k == 7 ? vec3(0.35, 0.5, 1.0)              // blue
+      : vec3(0.5, 0.42, 0.32);                     // stone (아래에서 비춘 화강암)
     float lift = 0.55 + 0.45 * exp(-vUv.y / 150.0);
     float mull = 0.85 + 0.15 * step(0.5, fract(vUv.x / 3.0));
     float shade = 0.6 + 0.4 * max(-vNormal.z, 0.0) + 0.2 * up;

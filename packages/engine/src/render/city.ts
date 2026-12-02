@@ -164,75 +164,98 @@ function addBridge(b: Builder, br: BridgeShape): void {
   if (br.kind === 'truss') {
     // 교각 사이마다 W자 트러스: 위·아래 줄, 비스듬한 부재가 번갈아 (양쪽 면)
     for (const x of br.piers) b.box(x - 3, x + 3, z - 7, z + 7, 0, deckY - 3, 2, KIND_BRIDGE);
-    const top = deckY + br.trussH;
+    // 나가오카 오하시 사진처럼 경간마다 윗줄이 둥글게 솟은 낙타등 트러스
     for (let i = 0; i + 1 < br.piers.length; i++) {
       const xa = br.piers[i];
       const xb = br.piers[i + 1];
       const n = 6;
       const step = (xb - xa) / n;
+      const top = (x: number) => deckY + br.trussH * (0.55 + 0.45 * Math.sin((Math.PI * (x - xa)) / (xb - xa)));
       for (const side of [-deckDepth / 2, deckDepth / 2]) {
         const zz = z + side;
-        b.rod([xa + step / 2, top, zz], [xb - step / 2, top, zz], 1.4, 2);
         for (let k = 0; k < n; k++) {
           const x0 = xa + k * step;
-          const up = Math.min(Math.max(x0 + step / 2, xa + step / 2), xb - step / 2);
-          b.rod([x0, deckY, zz], [up, top, zz], 1, 2);
-          b.rod([up, top, zz], [x0 + step, deckY, zz], 1, 2);
+          const m = x0 + step / 2;
+          b.rod([x0, top(x0), zz], [x0 + step, top(x0 + step), zz], 1.4, 2);
+          b.rod([x0, deckY, zz], [m, top(m), zz], 1, 2);
+          b.rod([m, top(m), zz], [x0 + step, deckY, zz], 1, 2);
         }
       }
-      for (let x = xa + 20; x < xb; x += 40) b.lamp([x, top + 1, z], WARM, 1.4, 0.45);
+      for (let x = xa + 10; x < xb; x += 20) b.lamp([x, top(x) + 1, z - deckDepth / 2], WARM, 2.6, 0.7);
     }
     return;
   }
   if (br.kind === 'arch') {
     // 시드니 하버 브리지처럼: 물가에서 솟는 강철 아치(위·아래 줄과 그 사이 트러스)가 상판을 뚫고 지나가고,
-    // 아치 양 끝에 화강암 탑(파일런) 두 쌍이 선다. 상판은 아치에 매달린다.
+    // 아치 양 끝에 화강암 탑(파일런) 두 쌍이 선다 (밤에는 아래에서 비춘 따뜻한 빛). 상판은 아치에 매달린다.
+    // 파일런이 없는 작은 아치(스미다강)는 아치 윤곽 조명이 촘촘하다.
     const half = br.span / 2;
     const topY = deckY + br.rise;
-    const upper = (x: number) => topY - (topY - (deckY + 14)) * (x / half) ** 2;
-    const lower = (x: number) => (topY - 16) * (1 - (x / half) ** 2);
-    for (const sgn of [-1, 1]) {
-      for (const off of [8, 62]) {
-        const x0 = sgn > 0 ? half + off : -half - off - 26;
-        b.box(x0, x0 + 26, z - 24, z + 24, 0, deckY + 40, 3, KIND_BRIDGE);
-        b.box(x0 + 3, x0 + 23, z - 20, z + 20, deckY + 40, deckY + 46, 3, KIND_BRIDGE);
+    const upper = (x: number) => topY - (topY - (deckY + (br.pylons ? 14 : 2))) * (x / half) ** 2;
+    const lower = (x: number) => (br.pylons ? topY - 16 : topY - 5) * (1 - (x / half) ** 2) + (br.pylons ? 0 : deckY - 3) * (x / half) ** 2;
+    const stone = GLOWS.indexOf('stone');
+    if (br.pylons) {
+      for (const sgn of [-1, 1]) {
+        for (const off of [8, 62]) {
+          const x0 = sgn > 0 ? half + off : -half - off - 26;
+          b.box(x0, x0 + 26, z - 24, z + 24, 0, deckY + 40, stone, KIND_GLOW);
+          b.box(x0 + 3, x0 + 23, z - 20, z + 20, deckY + 40, deckY + 46, stone, KIND_GLOW);
+        }
       }
+      // 양쪽 접속 다리의 교각
+      for (let x = br.x0 + 30; x < -half - 100; x += 60) b.box(x - 4, x + 4, z - 9, z + 9, 0, deckY - 3, 2, KIND_BRIDGE);
+      for (let x = half + 120; x < br.x1; x += 60) b.box(x - 4, x + 4, z - 9, z + 9, 0, deckY - 3, 2, KIND_BRIDGE);
+    } else {
+      for (const x of [-half, half]) b.box(x - 5, x + 5, z - 12, z + 12, 0, deckY, 2, KIND_BRIDGE);
     }
-    // 양쪽 접속 다리의 교각
-    for (let x = br.x0 + 30; x < -half - 100; x += 60) b.box(x - 4, x + 4, z - 9, z + 9, 0, deckY - 3, 2, KIND_BRIDGE);
-    for (let x = half + 120; x < br.x1; x += 60) b.box(x - 4, x + 4, z - 9, z + 9, 0, deckY - 3, 2, KIND_BRIDGE);
-    const n = 20;
+    const n = br.pylons ? 20 : 14;
     const step = br.span / n;
+    const t = br.pylons ? 1 : 0.6;
     for (const side of [-13, 13]) {
       const zz = z + side;
       for (let k = 0; k < n; k++) {
         const xa = -half + k * step;
         const xb = xa + step;
-        b.rod([xa, upper(xa), zz], [xb, upper(xb), zz], 3, 4);
-        b.rod([xa, lower(xa), zz], [xb, lower(xb), zz], 4, 4);
-        b.rod([xb, lower(xb), zz], [xb, upper(xb), zz], 1.6, 4);
-        b.rod(k % 2 ? [xa, lower(xa), zz] : [xa, upper(xa), zz], k % 2 ? [xb, upper(xb), zz] : [xb, lower(xb), zz], 1.2, 4);
+        b.rod([xa, upper(xa), zz], [xb, upper(xb), zz], 3 * t, 4);
+        b.rod([xa, lower(xa), zz], [xb, lower(xb), zz], 4 * t, 4);
+        b.rod([xb, lower(xb), zz], [xb, upper(xb), zz], 1.6 * t, 4);
+        b.rod(k % 2 ? [xa, lower(xa), zz] : [xa, upper(xa), zz], k % 2 ? [xb, upper(xb), zz] : [xb, lower(xb), zz], 1.2 * t, 4);
         // 상판을 매다는 줄 (아래 줄이 상판보다 높은 곳만)
-        if (lower(xb) > deckY + 2) b.rod([xb, deckY, zz], [xb, lower(xb), zz], 0.8, 5);
+        if (lower(xb) > deckY + 2) b.rod([xb, deckY, zz], [xb, lower(xb), zz], 0.8 * t, 5);
       }
-      // 아치 윗줄을 따라 늘어선 조명
-      for (let k = 0; k <= n * 2; k++) {
-        const x = -half + (k * step) / 2;
-        b.lamp([x, upper(x) + 2.5, zz], [1, 0.9, 0.75], 1.3, 0.4);
+      // 아치 윗줄을 따라 줄지은 조명
+      const m = br.pylons ? n * 3 : n * 4;
+      for (let k = 0; k <= m; k++) {
+        const x = -half + (k * br.span) / m;
+        b.lamp([x, upper(x) + 2, zz], br.pylons ? [1, 0.88, 0.7] : [0.85, 0.92, 1], br.pylons ? 3 : 2.4, br.pylons ? 0.8 : 0.9);
       }
     }
     return;
   }
-  // 현수교: 주탑과 늘어진 케이블, 주탑 꼭대기 항공등
+  // 현수교: 주탑과 늘어진 케이블, 주탑 꼭대기 항공등.
+  // 광안대교(lit)는 사진에서처럼 주탑이 하얗게 빛나고, 2층 상판 옆면이 긴 빛띠가 되며,
+  // 케이블을 따라 자주·분홍 조명 알이 촘촘히 늘어선다.
   const [t0, t1] = br.towers;
   const top = deckY + br.towerH;
+  const lit = !!br.lit;
+  const towerSeed = lit ? GLOWS.indexOf('white') : 6;
+  const towerKind = lit ? KIND_GLOW : KIND_BRIDGE;
   if (br.doubleDeck) b.box(br.x0, br.x1, z - deckDepth / 2, z + deckDepth / 2, deckY - 14, deckY - 11, 1, KIND_BRIDGE);
   for (const x of br.towers) {
-    b.box(x - 6, x + 6, z - 14, z - 8, 0, top, 6, KIND_BRIDGE);
-    b.box(x - 6, x + 6, z + 8, z + 14, 0, top, 6, KIND_BRIDGE);
-    b.box(x - 6, x + 6, z - 14, z + 14, top - 8, top, 6, KIND_BRIDGE);
-    if (br.doubleDeck) b.box(x - 6, x + 6, z - 14, z + 14, deckY - 20, deckY - 14, 6, KIND_BRIDGE);
+    b.box(x - 6, x + 6, z - 14, z - 8, 0, top, towerSeed, towerKind);
+    b.box(x - 6, x + 6, z + 8, z + 14, 0, top, towerSeed, towerKind);
+    b.box(x - 6, x + 6, z - 14, z + 14, top - 8, top, towerSeed, towerKind);
+    b.box(x - 6, x + 6, z - 14, z + 14, deckY + (top - deckY) * 0.55, deckY + (top - deckY) * 0.55 + 5, towerSeed, towerKind);
+    if (br.doubleDeck) b.box(x - 6, x + 6, z - 14, z + 14, deckY - 20, deckY - 14, towerSeed, towerKind);
     b.lamp([x, top + 3, z], [1, 0.15, 0.1], 2.4, 0.7);
+  }
+  if (lit) {
+    // 상판 옆면의 빛띠 (위층·아래층)
+    const band = GLOWS.indexOf('blue');
+    b.box(br.x0, br.x1, z - deckDepth / 2 - 0.6, z - deckDepth / 2, deckY - 4, deckY, band, KIND_GLOW);
+    if (br.doubleDeck) b.box(br.x0, br.x1, z - deckDepth / 2 - 0.6, z - deckDepth / 2, deckY - 15, deckY - 11, band, KIND_GLOW);
+    // 상판을 따라 늘어선 흰 조명 알
+    for (let x = br.x0; x < br.x1; x += 12) b.lamp([x, deckY + 1, z - deckDepth / 2 - 1], [0.8, 0.9, 1], 2.6, 0.7);
   }
   const mid = (t0 + t1) / 2;
   const halfSpan = (t1 - t0) / 2;
@@ -242,27 +265,22 @@ function addBridge(b: Builder, br: BridgeShape): void {
     return Math.max(deckY + 2, top - out * 0.25);
   };
   const step = 25;
-  // 광안대교처럼 케이블 전체가 빛나는 조명: 구간마다 빛깔이 바뀐다 (빨강→주황→금빛→하늘→파랑→보라)
-  const RAINBOW = ['red', 'amber', 'gold', 'cyan', 'blue', 'skytree'].map((g) => GLOWS.indexOf(g as (typeof GLOWS)[number]));
+  const PURPLE: Vec3 = [0.9, 0.45, 1];
   for (let x = t0 - 450; x < t1 + 450; x += step) {
-    const band = RAINBOW[Math.floor(((x - t0 + 450) / (t1 - t0 + 900)) * RAINBOW.length) % RAINBOW.length];
     for (const side of [-11, 11]) {
-      const a: Vec3 = [x, sag(x), z + side];
-      const c: Vec3 = [x + step, sag(x + step), z + side];
-      if (br.rainbow) {
-        b.rod(a, c, 1.6, band, KIND_GLOW);
-        // 늘어뜨린 줄도 몇 가닥 빛난다
-        if (x % 50 === 0 && Math.abs(x - t0) > 10 && Math.abs(x - t1) > 10) b.rod([x, deckY, z + side], [x, sag(x), z + side], 0.5, band, KIND_GLOW);
+      b.rod([x, sag(x), z + side], [x + step, sag(x + step), z + side], 1.2, 7);
+      if (Math.abs(x - t0) > 10 && Math.abs(x - t1) > 10) b.rod([x, deckY, z + side], [x, sag(x), z + side], 0.4, 7);
+      if (lit) {
+        // 조명 알: 케이블을 따라 5m마다
+        for (let k = 0; k < 5; k++) {
+          const xx = x + (k * step) / 5;
+          b.lamp([xx, sag(xx) + 0.8, z + side], PURPLE, 3.2, side < 0 ? 1 : 0.6);
+        }
       } else {
-        b.rod(a, c, 1.2, 7);
         // 케이블 따라 조명 (밤 다리의 빛줄)
         b.lamp([x, sag(x) + 1, z + side], [0.75, 0.85, 1], 1.1, 0.35);
       }
     }
-  }
-  if (br.rainbow) {
-    // 상판 옆면을 따라 이어진 빛줄
-    for (let x = br.x0; x < br.x1; x += 100) b.lamp([x, deckY - 1, z - deckDepth / 2], [0.6, 0.8, 1], 2, 0.5);
   }
 }
 
@@ -390,7 +408,12 @@ function addCrossing(b: Builder, c: Crossing): void {
   const { x, z0, z1, deckY } = c;
   const half = c.kind === 'truss' ? 8 : 13;
   b.box(x - half, x + half, z0, z1, deckY - 3, deckY, 21, KIND_BRIDGE);
-  for (let z = z0 + 60; z < z1; z += 120) b.box(x - 4, x + 4, z - 4, z + 4, 0, deckY - 3, 22, KIND_BRIDGE);
+  // 한강 다리들은 밤에 교각을 아래에서 비춘다 (사진에서 물 위로 하얀 기둥이 줄지어 보인다)
+  const pierLit = c.kind === 'girder';
+  for (let z = z0 + 60; z < z1; z += 120) {
+    if (pierLit) b.prism(x, z, 4, Math.PI / 4, [[0, deckY - 3, 6, 9]], GLOWS.indexOf('white'), KIND_GLOW);
+    else b.box(x - 4, x + 4, z - 4, z + 4, 0, deckY - 3, 22, KIND_BRIDGE);
+  }
   for (let z = z0 + 15; z < z1; z += 30) {
     b.lamp([x - half, deckY + 7, z], WARM, 1.8, 0.9);
     b.lamp([x + half, deckY + 7, z + 15], WARM, 1.8, 0.65);

@@ -63,7 +63,7 @@ test('무대마다 그 장소를 알아보게 하는 지형지물이 있고, 3D 
   assert.ok(names('harbour-arch').includes('오페라하우스') && names('harbour-arch').includes('시드니 타워'));
   assert.equal(VENUES['harbour-arch'].bridge.kind, 'arch');
   const gwangan = VENUES['beach-bridge'].bridge;
-  assert.ok(gwangan.kind === 'suspension' && gwangan.doubleDeck && gwangan.rainbow, '광안대교는 2층에 무지개 조명');
+  assert.ok(gwangan.kind === 'suspension' && gwangan.doubleDeck && gwangan.lit, '광안대교는 2층에 조명');
   assert.ok(names('narrow-river').includes('도쿄 스카이트리'));
   assert.equal(GRAND_RIVER.bridge.kind, 'truss');
   assert.ok((GRAND_RIVER.banks ?? []).length > 0, '나가오카는 넓은 둔치');
