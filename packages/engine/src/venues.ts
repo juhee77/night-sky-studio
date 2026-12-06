@@ -66,6 +66,11 @@ export interface Venue {
   roads?: { z: number; y: number }[];
   /** 모래사장에 밀려오는 파도 거품 */
   surf?: boolean;
+  /**
+   * 도시를 채운 범위 [x0, z0, x1, z1]. 이 안의 땅은 건물로 차 있고,
+   * 3D 자유 시점 카메라는 이 범위 밖으로 나가지 못한다.
+   */
+  bounds?: [number, number, number, number];
   /** 강을 가로지르는 다리들 (남북 방향, 3D 도시로만 그린다) */
   crossings?: Crossing[];
 }
@@ -494,6 +499,130 @@ export const HANGANG: Venue = {
   // 원효대교 서쪽 강 가운데 (다리에서 80m 넘게)
   permit: { zones: [[-700, -380, 880, 400]], maxBarges: 5 },
 };
+
+/** 거리 블록으로 채울 구역: 범위 [x0, z0, x1, z1]와 건물 높이 */
+interface FillZone {
+  rect: [number, number, number, number];
+  min: number;
+  max: number;
+  /** 아주 높은 건물이 나올 비율 */
+  tall?: number;
+  /** 건물 사이 간격 배수 (빽빽한 동네는 작게) */
+  gap?: number;
+}
+
+/**
+ * 범위 안 땅을 거리 블록처럼 채운다. 120m 블록마다 20m 길을 남기고, 블록 안에 건물을 줄줄이 세운다.
+ * 이미 있는 건물·랜드마크·언덕·관람석 둘레·물가 산책로·물 위로 튀어나온 땅은 비워 둔다.
+ * 범위 가장자리로 갈수록 낮아져 도시 끝이 절벽처럼 끊기지 않는다. 자리만으로 정해진다.
+ */
+function furnish(v: Venue, seed: number, bounds: [number, number, number, number], zones: FillZone[], clear: [number, number, number, number][] = []): void {
+  v.bounds = bounds;
+  const rnd = mulberry32(seed);
+  // 차지한 땅: 10m 격자
+  const taken = new Set<string>();
+  const cell = 10;
+  const mark = (x0: number, x1: number, z0: number, z1: number, on: boolean): boolean => {
+    for (let x = Math.floor(x0 / cell); x <= Math.floor(x1 / cell); x++) {
+      for (let z = Math.floor(z0 / cell); z <= Math.floor(z1 / cell); z++) {
+        if (!on && taken.has(`${x},${z}`)) return false;
+        if (on) taken.add(`${x},${z}`);
+      }
+    }
+    return true;
+  };
+  const depthOf = (w: number) => Math.max(12, Math.min(45, w * 0.9));
+  for (const b of v.buildings) mark(b.x0 - 4, b.x1 + 4, b.z - 4, b.z + depthOf(b.x1 - b.x0) + 4, true);
+  for (const lm of v.landmarks ?? []) {
+    if (lm.kind === 'tower') {
+      const r = Math.max(...lm.tiers.map((t) => t[2])) + 25;
+      mark(lm.x - r, lm.x + r, lm.z - r, lm.z + r, true);
+    } else if (lm.kind === 'trees') mark(lm.x0, lm.x1, lm.z0, lm.z1, true);
+    else if (lm.podium) mark(lm.podium[0] - 30, lm.podium[1] + 30, lm.podium[2] - 30, lm.podium[3] + 30, true);
+  }
+  for (const h of v.hills ?? []) mark(h.x - h.rx * 0.8, h.x + h.rx * 0.8, h.z - h.rz * 0.8, h.z + h.rz * 0.8, true);
+  for (const seat of Object.values(v.seats)) if (!seat.plan) mark(seat.eye[0] - 90, seat.eye[0] + 90, seat.eye[2] - 90, seat.eye[2] + 90, true);
+  for (const [x0, z0, x1, z1] of clear) mark(x0, x1, z0, z1, true);
+  const [near, far] = waterSpan(v);
+  const onLand = (z0: number, z1: number) => z1 < near - 120 || z0 > far + 30;
+  const inLand = (x: number, z: number) =>
+    (v.land ?? []).some((poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, zi] = poly[i];
+        const [xj, zj] = poly[j];
+        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      }
+      return inside;
+    });
+  const [bx0, bz0, bx1, bz1] = bounds;
+  const added: Building[] = [];
+  for (const zone of zones) {
+    const [zx0, zz0, zx1, zz1] = zone.rect;
+    const gap = zone.gap ?? 1;
+    for (let z = zz0; z < zz1; z += (60 * gap + 10) * (1 + Math.max(0, Math.abs(z) - 1200) / 2400)) {
+      let x = zx0 + rnd() * 20;
+      while (x < zx1) {
+        // 블록 사이 길
+        if (((x - zx0) % 140) > 120) {
+          x += 20;
+          continue;
+        }
+        // 멀리 있는 블록은 큰 덩어리로 (보이는 모습은 같고 꼭짓점은 준다)
+        const w = (22 + rnd() * 40) * Math.min(1.6, gap) * (1 + Math.max(0, Math.abs(z) - 1200) / 1800);
+        const d = depthOf(w);
+        if (onLand(z, z + d) && !inLand(x + w / 2, z + d / 2) && mark(x, x + w, z, z + d, false)) {
+          // 가장자리로 갈수록 낮게
+          const edge = Math.min(1, (x - bx0) / 600, (bx1 - x - w) / 600, (z - bz0) / 600, (bz1 - z - d) / 600);
+          const tall = rnd() < (zone.tall ?? 0.06) ? 1.8 : 1;
+          const h = Math.max(6, (zone.min + rnd() * (zone.max - zone.min)) * tall * (0.35 + 0.65 * Math.max(0, edge)));
+          added.push({ x0: x, x1: x + w, z, height: Math.round(h), windows: [] });
+          mark(x, x + w, z, z + d, true);
+        }
+        x += w + (6 + rnd() * 14) * gap;
+      }
+    }
+  }
+  v.buildings = [...v.buildings, ...added];
+}
+
+furnish(HANGANG, 101, [-3200, -2600, 3600, 4300], [
+  { rect: [-3200, 600, 3600, 4300], min: 30, max: 110, tall: 0.1 },
+  { rect: [-3200, -2600, 2400, -640], min: 25, max: 90, tall: 0.08 },
+]);
+furnish(RIVER_CITY, 102, [-3000, -2300, 3000, 3400], [
+  { rect: [-3000, 860, 3000, 3400], min: 30, max: 130, tall: 0.1 },
+  { rect: [-3000, -2300, 3000, -760], min: 15, max: 60 },
+]);
+furnish(HARBOUR, 103, [-2600, -2300, 2600, 3100], [
+  { rect: [-2600, 1140, 2600, 3100], min: 20, max: 90, tall: 0.08 },
+  { rect: [-2600, -2300, 2600, -820], min: 10, max: 45 },
+]);
+furnish(BEACH, 104, [-3800, -2300, 3800, 3600], [
+  // 광안리 해변 뒤 거리 (관람석 뒤)
+  { rect: [-3800, -2300, 3800, -740], min: 15, max: 70, tall: 0.1 },
+  // 해운대 쪽과 용호동 쪽 해안 도시
+  { rect: [-3800, 2300, -1300, 3600], min: 40, max: 160, tall: 0.15 },
+  { rect: [1200, 2600, 3800, 3600], min: 30, max: 140, tall: 0.12 },
+]);
+furnish(NARROW_RIVER, 105, [-1800, -1600, 1800, 2300], [
+  { rect: [-1800, 190, 1800, 2300], min: 8, max: 40, tall: 0.04, gap: 0.6 },
+  { rect: [-1800, -1600, 1800, -360], min: 8, max: 35, tall: 0.03, gap: 0.6 },
+]);
+furnish(GRAND_RIVER, 106, [-3500, -3000, 3500, 3600], [
+  // 둑 너머 낮은 시가지 (둔치와 둑은 비운다)
+  { rect: [-3500, 1480, 3500, 3000], min: 8, max: 30, tall: 0.04, gap: 1.2 },
+  { rect: [-3500, -3000, 3500, -1760], min: 8, max: 25, tall: 0.03, gap: 1.2 },
+]);
+furnish(SKYSCRAPER, 107, [-2500, -2100, 2500, 2700], [
+  { rect: [-2500, 740, 2500, 2700], min: 60, max: 220, tall: 0.2 },
+  { rect: [-2500, -2100, 2500, -640], min: 20, max: 80, tall: 0.08 },
+]);
+furnish(MOUNTAIN_LAKE, 108, [-1900, -1700, 1900, 2400], [
+  // 호숫가 작은 마을
+  { rect: [-1100, 1660, 1100, 2300], min: 6, max: 14, gap: 2 },
+  { rect: [-800, -1700, 800, -620], min: 5, max: 12, gap: 2 },
+]);
 
 export const VENUES: Record<string, Venue> = {
   [HANGANG.id]: HANGANG,

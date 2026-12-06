@@ -687,6 +687,7 @@ el.venue.addEventListener('change', () => {
   say(`무대를 「${v.label}」(${v.place})로 옮겼습니다. 발사 위치도 이 무대에 맞게 바뀌었습니다.`);
 });
 
+stage.onEdge = () => say('여기가 이 무대 도시의 끝입니다. 그 밖은 빈 땅이라 카메라가 더 나가지 않습니다.', 3000);
 stage.onFreeLook = () => {
   editor.change((d) => (d.seat = { id: 'free' }));
   el.seat.value = 'free';

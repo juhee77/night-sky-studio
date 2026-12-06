@@ -155,30 +155,54 @@ void main() {
     c += g;
   }
   if (!bridge && !terrain && !glowing && abs(vNormal.y) < 0.5) {
-    // 창문: 가로 4m, 층 높이 3.6m 격자. 실제 야경처럼 사무실 한 칸(창 6개 × 한 층)씩 불이 켜져
-    // 가로 띠를 이루고, 켜진 칸 안에서도 몇 개는 꺼져 있다. 띠마다 빛깔(따뜻한 빛·형광등 흰빛)이 다르다.
+    // 창문: 가로 4m, 층 높이 3.6m 격자. 실제 야경 사진처럼 건물마다 성격이 다르다.
+    //   아파트(약 45%): 집(창 2개)마다 따로 켜진 따뜻한 빛, 밝기·색온도가 집마다 다르고 가끔 TV의 푸른빛.
+    //   사무실(약 40%): 한 층의 한 칸(창 6개)이 통째로 켜진 흰 형광·LED 빛, 늦은 밤이라 꺼진 층이 많다.
+    //   잠든 건물(약 15%): 거의 다 꺼져 있다.
     // 멀어서 창이 작아지면 창 무늬 없이 띠로만, 띠가 2화소보다 얇아지면 층 묶음을 두 배씩 키운다
     // (화소보다 작은 무늬가 카메라 움직임에 반짝이지 않게).
+    float id = vInfo.x * 17.13;
+    float kind = hash(vec2(vInfo.x * 3.71, 1.37));
+    bool office = kind > 0.45 && kind < 0.85;
+    bool sleepy = kind >= 0.85;
     float px = max(fwidth(vUv.x) / 4.0, fwidth(vUv.y) / 3.6);
     float k = exp2(max(0.0, ceil(log2(px * 2.0))));
     vec2 cell = floor(vUv / vec2(4.0, 3.6));
     vec2 f = fract(vUv / vec2(4.0, 3.6));
-    vec2 group = vec2(floor(cell.x / 6.0), floor(cell.y / k));
-    vec2 gf = fract(vec2(cell.x / 6.0, vUv.y / (3.6 * k)));
-    float bandLit = step(1.0 - uWindows * 0.55, hash(group + vInfo.x * 17.13 + k));
-    float lit = bandLit * step(0.22, hash(cell + 5.3));
-    vec3 tone = mix(vec3(1.0, 0.72, 0.42), vec3(0.8, 0.88, 1.0), step(0.7, hash(group * 1.7 + vInfo.x)));
-    float bright = 0.45 + 0.25 * hash(group + 3.1);
+    float unitW = office ? 6.0 : 2.0;
+    vec2 group = vec2(floor(cell.x / unitW), floor(cell.y / k));
+    vec2 gf = fract(vec2(cell.x / unitW, vUv.y / (3.6 * k)));
+    float rate = uWindows * (office ? 1.3 : sleepy ? 0.25 : 1.4);
+    float on = step(1.0 - rate, hash(group + id + k));
+    float lit = on * step(office ? 0.12 : 0.3, hash(cell + 5.3 + id));
+    float h1 = hash(group * 1.7 + id);
+    vec3 warm = mix(vec3(1.0, 0.58, 0.28), vec3(1.0, 0.82, 0.58), h1);
+    vec3 cool = mix(vec3(0.76, 0.85, 1.0), vec3(0.96, 0.97, 0.9), h1);
+    vec3 tone = office
+      ? mix(cool, warm, step(0.85, hash(group + 9.1)))
+      : mix(warm, vec3(0.55, 0.68, 1.0), step(0.94, hash(cell + id + 2.2)));
+    // 커튼과 조명 차이: 집마다 밝기가 크게 다르다
+    float bright = office ? 0.5 + 0.25 * h1 : 0.22 + 0.6 * hash(cell * 1.31 + id) * (0.4 + 0.6 * hash(group + 4.4));
     vec3 dark = vec3(0.012, 0.016, 0.03);
-    float win = step(0.22, f.x) * step(f.x, 0.78) * step(0.28, f.y) * step(f.y, 0.78);
+    float win = office
+      ? step(0.1, f.x) * step(f.x, 0.9) * step(0.2, f.y) * step(f.y, 0.86)
+      : step(0.22, f.x) * step(f.x, 0.78) * step(0.28, f.y) * step(f.y, 0.78);
     vec3 near = win * (lit * tone * bright + (1.0 - lit) * dark);
-    // 띠: 칸 가장자리를 조금 비워 묶음끼리 붙지 않게, 창 면적만큼 어둡게
+    // 띠: 칸 가장자리를 조금 비워 묶음끼리 붙지 않게, 창 면적과 켜진 비율만큼 어둡게
     float strip = step(0.06, gf.x) * step(gf.x, 0.94) * step(0.3, gf.y) * step(gf.y, 0.75);
-    vec3 band = strip * (bandLit * tone * bright * 0.5 + (1.0 - bandLit) * dark);
+    vec3 band = strip * (on * tone * bright * (office ? 0.65 : 0.55) + (1.0 - on) * dark);
     vec3 glow = mix(near, band, smoothstep(0.12, 0.25, px));
+    // 1층 상가·로비 불빛 (건물 몇 곳)
+    float shop = step(vUv.y, 4.2) * step(0.45, hash(vec2(floor(vUv.x / 9.0), id)));
+    glow += shop * uWindows * (office ? vec3(0.9, 0.88, 0.8) * 0.5 : vec3(1.0, 0.66, 0.35) * 0.35);
+    // 멀수록 공기에 묻혀 흐려지고 빛깔이 바랜다
+    float air = exp(-vDist / 9000.0);
+    glow = mix(vec3(dot(glow, vec3(0.3, 0.45, 0.25))) * vec3(1.0, 0.86, 0.72), glow, 0.4 + 0.6 * air) * (0.6 + 0.4 * air);
     // 물에 비친 모습은 잔물결에 번져 창 무늬 대신 세로로 늘어진 빛줄기가 된다
-    if (uMirror < 0.0) glow = uWindows * vec3(0.95, 0.72, 0.48) * 0.5 * step(0.55, hash(vec2(floor(vWorld.x / 6.0), vInfo.x)));
+    if (uMirror < 0.0) glow = uWindows * tone * 0.45 * step(0.55, hash(vec2(floor(vWorld.x / 6.0), vInfo.x)));
     c += glow;
+    // 벽은 완전한 검정이 아니다: 도시 불빛이 비친 하늘빛, 아래쪽은 가로등이 비춘다
+    c += vec3(0.008, 0.009, 0.016) + vec3(0.045, 0.032, 0.018) * exp(-vUv.y / 16.0) * uWindows * 2.0;
   }
   // 물에 비친 모습은 잔물결로 가로 줄이 흔들린다
   if (uMirror < 0.0) c *= 0.65 + 0.35 * sin(gl_FragCoord.y * 0.9 + vWorld.x * 0.04);

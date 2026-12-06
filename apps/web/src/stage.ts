@@ -208,17 +208,49 @@ export class Stage {
     this.layout();
   }
 
-  /** 자유 시점 돌리기 (화면 픽셀 기준) */
+  /** 자유 시점 카메라가 도시 범위 끝에 막혔을 때 (자주 부르지 않게 2초에 한 번) */
+  onEdge?: () => void;
+  private edgeAt = 0;
+
+  /** 카메라 눈이 무대의 도시 범위 안(가장자리 40m 안쪽, 높이 1,500m 아래)에 있는가 */
+  private eyeAllowed(o: Orbit): boolean {
+    const b = this.venue.bounds;
+    const { eye } = this.orbitCamera(o);
+    if (eye[1] > 1500) return false;
+    if (!b) return true;
+    const m = 40;
+    return eye[0] >= b[0] + m && eye[0] <= b[2] - m && eye[2] >= b[1] + m && eye[2] <= b[3] - m;
+  }
+
+  /** 바꾼 카메라가 범위를 벗어나면 받아들이지 않고 끝에 닿았다고 알린다 */
+  private tryOrbit(next: Orbit): boolean {
+    if (this.eyeAllowed(next) || !this.eyeAllowed(this.orbit)) {
+      this.orbit = next;
+      return true;
+    }
+    const now = performance.now();
+    if (now - this.edgeAt > 2000) {
+      this.edgeAt = now;
+      this.onEdge?.();
+    }
+    return false;
+  }
+
+  /** 자유 시점 돌리기 (화면 픽셀 기준). 도시 범위 끝에서는 그쪽으로 더 돌지 않는다 */
   orbitBy(dx: number, dy: number): void {
     if (this.seatId !== 'free') return;
-    this.orbit.yaw -= dx * 0.005;
-    this.orbit.pitch = Math.min(1.35, Math.max(-0.6, this.orbit.pitch + dy * 0.004));
+    const o = this.orbit;
+    const yaw = o.yaw - dx * 0.005;
+    const pitch = Math.min(1.35, Math.max(-0.6, o.pitch + dy * 0.004));
+    // 둘 다 안 되면 한쪽씩 (끝을 따라 미끄러지듯)
+    if (!this.tryOrbit({ ...o, yaw, pitch }) && !this.tryOrbit({ ...o, yaw })) this.tryOrbit({ ...o, pitch });
     this.layout();
   }
 
+  /** 당기기·멀어지기. 멀어지다 도시 범위 끝에 닿으면 더 나가지 않는다 */
   zoomBy(factor: number): void {
     if (this.seatId !== 'free') return;
-    this.orbit.dist = Math.min(3000, Math.max(150, this.orbit.dist * factor));
+    this.tryOrbit({ ...this.orbit, dist: Math.min(3000, Math.max(150, this.orbit.dist * factor)) });
     this.layout();
   }
 
