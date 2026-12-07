@@ -5,7 +5,7 @@ import { NEAR, toClip, type Mat4 } from '../camera.ts';
 import { mulberry32 } from '../rng.ts';
 import type { Vec3 } from '../show.ts';
 import type { BridgeShape, Venue } from '../venues.ts';
-import { SKIES, type SkyLook } from '../weather.ts';
+import { SKIES, cityGlow, type SkyLook } from '../weather.ts';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -107,6 +107,8 @@ export interface Marker {
 export function paintBackdrop(
   ctx: Ctx, w: number, h: number, m: Mat4, venue: Venue, markers: Marker[] = [], cloud?: number, look: SkyLook = SKIES.night, city3d = false,
 ): void {
+  // 도시 불빛이 비친 하늘 (빛 공해는 무대마다 다르다)
+  look = cityGlow(look, venue.skyglow ?? 0);
   const sky = ctx.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, look.top);
   sky.addColorStop(0.8, look.horizon);

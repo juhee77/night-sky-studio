@@ -16,6 +16,7 @@ const KIND_BUILDING = 0;
 const KIND_BRIDGE = 1;
 const KIND_TERRAIN = 2;
 const KIND_GLOW = 3;
+const KIND_POOL = 4;
 
 type V3 = [number, number, number];
 const sub = (a: Vec3, b: Vec3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -32,11 +33,14 @@ export interface CityMesh {
   /** 늘 켜진 불빛: 다리 가로등, 높은 건물 꼭대기 항공등 (점 버퍼, RENDER_STRIDE개씩) */
   lamps: Float32Array;
   lampCount: number;
+  /** vertices에서 이 번호부터 끝까지는 가로등이 비춘 땅의 빛 웅덩이 (빛으로 더해 그린다) */
+  poolStart: number;
 }
 
 class Builder {
   private v: number[] = [];
   private lamps: number[] = [];
+  private pools: number[] = [];
 
   /** 사각형 면 하나 (a→b→c→d 반시계, 법선 n). 면 위 자리는 가로 a→b, 세로 a→d 길이(m) */
   quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, n: Vec3, seed: number, kind: number): void {
@@ -135,10 +139,35 @@ class Builder {
     this.lamps.push(p[0], p[1], p[2], size, rgb[0], rgb[1], rgb[2], bright);
   }
 
+  /**
+   * 가로등이 비춘 땅의 빛 웅덩이: 땅 위에 납작하게 깐 사각형 (점으로 그리면 낮은 시점에서 공처럼 떠 보인다).
+   * 빛깔×밝기는 법선 자리에, 가운데로부터의 자리(−1..1)는 면 위 자리에 담는다
+   */
+  pool(x: number, z: number, r: number, rgb: Vec3, bright: number): void {
+    const n: Vec3 = [rgb[0] * bright, rgb[1] * bright, rgb[2] * bright];
+    const put = (dx: number, dz: number) => this.pools.push(x + dx * r, 0.4, z + dz * r, n[0], n[1], n[2], dx, dz, 0, KIND_POOL);
+    put(-1, -1); put(1, -1); put(1, 1);
+    put(-1, -1); put(1, 1); put(-1, 1);
+  }
+
+  /** 관람석 눈앞의 등은 뺀다 (바로 옆 가로등이 화면을 덮는 큰 빛 덩어리가 된다) */
+  clearLampsNear(eyes: Vec3[], r: number): void {
+    const keep: number[] = [];
+    for (let i = 0; i < this.lamps.length; i += RENDER_STRIDE) {
+      const near = eyes.some((e) => Math.hypot(this.lamps[i] - e[0], this.lamps[i + 1] - e[1], this.lamps[i + 2] - e[2]) < r);
+      if (!near) for (let k = 0; k < RENDER_STRIDE; k++) keep.push(this.lamps[i + k]);
+    }
+    this.lamps = keep;
+  }
+
   done(): CityMesh {
+    const vertices = new Float32Array(this.v.length + this.pools.length);
+    vertices.set(this.v);
+    vertices.set(this.pools, this.v.length);
     return {
-      vertices: new Float32Array(this.v),
-      count: this.v.length / CITY_STRIDE,
+      vertices,
+      count: (this.v.length + this.pools.length) / CITY_STRIDE,
+      poolStart: this.v.length / CITY_STRIDE,
       lamps: new Float32Array(this.lamps),
       lampCount: this.lamps.length / RENDER_STRIDE,
     };
@@ -342,10 +371,11 @@ function addLandmark(b: Builder, lm: Landmark, hills: Hill[], index: number): vo
     // glowFrom 아래 층은 창문 건물, 그 위는 조명받는 겉면
     const lower = lm.tiers.filter((t) => t[0] < from || glow < 0).map((t): [number, number, number, number] => [g + t[0], g + Math.min(t[1], glow < 0 ? t[1] : from), t[2], t[3]]);
     const upper = glow < 0 ? [] : lm.tiers.filter((t) => t[1] > from).map((t): [number, number, number, number] => [g + Math.max(t[0], from), g + t[1], t[2], t[3]]);
-    if (lower.length) b.prism(lm.x, lm.z, lm.sides, lm.rot ?? 0, lower, 300 + index, KIND_BUILDING, g);
+    // 랜드마크 번호는 음수: 셰이더가 늘 불이 켜진 사무실 건물로 그린다 (사진에서 63빌딩·IFC는 꺼진 적이 없다)
+    if (lower.length) b.prism(lm.x, lm.z, lm.sides, lm.rot ?? 0, lower, -1 - index, KIND_BUILDING, g);
     if (upper.length) b.prism(lm.x, lm.z, lm.sides, lm.rot ?? 0, upper, glow, KIND_GLOW, g);
     const h = g + lm.tiers[lm.tiers.length - 1][1];
-    if (lm.topLamp !== false) b.lamp([lm.x, h + 2, lm.z], [1, 0.12, 0.08], 2.4, 0.7);
+    if (lm.topLamp !== false) b.lamp([lm.x, h + 2, lm.z], RED_LAMP, 4.5, 0.9);
     return;
   }
   if (lm.kind === 'trees') {
@@ -436,6 +466,10 @@ function addCrossing(b: Builder, c: Crossing): void {
   }
 }
 
+const RED_LAMP: Vec3 = [1, 0.1, 0.06];
+const SODIUM: Vec3 = [1, 0.6, 0.28];
+const LED: Vec3 = [0.92, 0.94, 1];
+
 /** 무대의 건물과 다리로 3D 모형을 만든다. 무대가 바뀔 때만 부른다. */
 export function buildCityMesh(venue: Venue): CityMesh {
   const b = new Builder();
@@ -443,9 +477,17 @@ export function buildCityMesh(venue: Venue): CityMesh {
     const width = bd.x1 - bd.x0;
     // 깊이는 폭에 맞춰 (가늘고 높은 탑도 너무 얇지 않게)
     const depth = Math.max(12, Math.min(45, width * 0.9));
-    b.box(bd.x0, bd.x1, bd.z, bd.z + depth, 0, bd.height, 11 + i, KIND_BUILDING);
-    // 120m 넘는 건물 꼭대기에는 빨간 항공등
-    if (bd.height > 120) b.lamp([(bd.x0 + bd.x1) / 2, bd.height + 2, bd.z + depth / 2], [1, 0.12, 0.08], 2.2, 0.6);
+    // 120m 넘는 고층은 늘 불 켜진 사무실로 (음수 번호). 야경 사진에서 꺼진 초고층은 드물다
+    b.box(bd.x0, bd.x1, bd.z, bd.z + depth, 0, bd.height, bd.height > 120 ? -11 - i : 11 + i, KIND_BUILDING);
+    // 항공 장애등: 높은 건물은 지붕 모서리에 빨간 등을 켠다 (항공법은 60m부터지만, 여의도 야경 사진에서
+    // 멀리서도 뚜렷한 건 고층 몇 동의 꼭대기 귀퉁이 정도라 90m 넘는 건물만 대각선 두 귀퉁이에 둔다).
+    // 150m 넘으면 중간 높이에도 하나.
+    if (bd.height > 90) {
+      const top = bd.height + 1;
+      b.lamp([bd.x0, top, bd.z], RED_LAMP, 4.5, 0.9);
+      b.lamp([bd.x1, top, bd.z + depth], RED_LAMP, 4.5, 0.9);
+      if (bd.height > 150) b.lamp([bd.x1, bd.height * 0.5, bd.z], RED_LAMP, 4, 0.6);
+    }
   });
   addBridge(b, venue.bridge);
   for (const c of venue.crossings ?? []) addCrossing(b, c);
@@ -456,12 +498,21 @@ export function buildCityMesh(venue: Venue): CityMesh {
   });
   for (const h of hills) addHill(b, h);
   venue.landmarks?.forEach((lm, i) => addLandmark(b, lm, hills, i));
+  // 거리 가로등: 서울 사진에서 길은 주황 나트륨등과 흰 LED등이 섞여 줄지어 빛난다. 땅에 비친 빛까지 한 점으로
+  const lrnd = mulberry32(77);
+  for (const [x, z] of venue.streetLamps ?? []) {
+    const rgb = lrnd() < 0.55 ? SODIUM : LED;
+    b.lamp([x, 8, z], rgb, 2.5, 0.55 + lrnd() * 0.25);
+    // 등이 비춘 길바닥: 넓고 옅은 빛 웅덩이 (위에서 보면 길이 불빛 띠로 보인다)
+    b.pool(x, z, 18, rgb, 0.35);
+  }
   for (const row of venue.lampRows ?? []) {
     const [ax, az] = row.from;
     const [bx, bz] = row.to;
     const n = Math.max(1, Math.floor(Math.hypot(bx - ax, bz - az) / row.gap));
     for (let i = 0; i <= n; i++) b.lamp([ax + ((bx - ax) * i) / n, row.y, az + ((bz - az) * i) / n], row.rgb, row.size, row.bright);
   }
+  b.clearLampsNear(Object.values(venue.seats).filter((s) => !s.plan).map((s) => s.eye), 25);
   return b.done();
 }
 

@@ -71,6 +71,13 @@ export interface Venue {
    * 3D 자유 시점 카메라는 이 범위 밖으로 나가지 못한다.
    */
   bounds?: [number, number, number, number];
+  /**
+   * 도시 불빛이 밤하늘을 밝히는 정도 (0~1, 빛 공해). 서울·도쿄 같은 큰 도시는 1에 가깝다:
+   * 하늘이 별 없이 보랏빛·갈색으로 뿌옇다. 산속 호수는 0이라 별이 잘 보인다.
+   */
+  skyglow?: number;
+  /** 거리 가로등 [x, z] (도시를 채울 때 블록 앞뒤 길가에 하나씩 세운다) */
+  streetLamps?: [number, number][];
   /** 강을 가로지르는 다리들 (남북 방향, 3D 도시로만 그린다) */
   crossings?: Crossing[];
 }
@@ -301,7 +308,10 @@ export const NARROW_RIVER: Venue = {
       kind: 'tower', name: '도쿄 스카이트리', x: 650, z: 1250, sides: 12, glow: 'skytree',
       tiers: [[0, 50, 34, 30], [50, 340, 30, 14], [340, 375, 22, 22], [375, 445, 12, 11], [445, 455, 15, 15], [455, 495, 9, 7], [495, 634, 5, 1.2]],
     },
-    { kind: 'tower', name: '아사히 맥주 빌딩', x: -230, z: 240, sides: 4, rot: SQ, tiers: [[0, 100, 24, 24], [100, 106, 22, 20]], glow: 'gold', topLamp: false },
+    // 아사히 맥주 빌딩: 맥주잔 모양 탑(창이 켜진 사무실), 꼭대기는 거품처럼 흰 층.
+    // 옆 낮은 검은 홀(슈퍼 드라이 홀) 지붕 위에 누운 금색 불꽃 조형물
+    { kind: 'tower', name: '아사히 맥주 빌딩', x: -230, z: 240, sides: 4, rot: SQ, tiers: [[0, 92, 22, 22], [92, 100, 25, 25], [100, 104, 23, 23]], glow: 'white', glowFrom: 92, topLamp: false },
+    { kind: 'tower', name: '슈퍼 드라이 홀', x: -165, z: 240, sides: 4, rot: SQ, tiers: [[0, 30, 18, 18], [30, 38, 14, 14], [38, 46, 24, 5]], glow: 'gold', glowFrom: 30, topLamp: false },
   ],
   lampRows: [lamps(-1400, 1400, 166, 4, 6, [1, 0.5, 0.2], 1.6, 0.55)],
   seats: {
@@ -557,6 +567,7 @@ function furnish(v: Venue, seed: number, bounds: [number, number, number, number
     });
   const [bx0, bz0, bx1, bz1] = bounds;
   const added: Building[] = [];
+  const lamps: [number, number][] = [];
   for (const zone of zones) {
     const [zx0, zz0, zx1, zz1] = zone.rect;
     const gap = zone.gap ?? 1;
@@ -577,6 +588,8 @@ function furnish(v: Venue, seed: number, bounds: [number, number, number, number
           const tall = rnd() < (zone.tall ?? 0.06) ? 1.8 : 1;
           const h = Math.max(6, (zone.min + rnd() * (zone.max - zone.min)) * tall * (0.35 + 0.65 * Math.max(0, edge)));
           added.push({ x0: x, x1: x + w, z, height: Math.round(h), windows: [] });
+          // 블록 앞뒤 길가 가로등 (위에서 보면 길이 불빛 줄로 이어진다)
+          lamps.push([x + rnd() * w, z - 6], [x + rnd() * w, z + d + 6]);
           mark(x, x + w, z, z + d, true);
         }
         x += w + (6 + rnd() * 14) * gap;
@@ -584,6 +597,7 @@ function furnish(v: Venue, seed: number, bounds: [number, number, number, number
     }
   }
   v.buildings = [...v.buildings, ...added];
+  v.streetLamps = lamps;
 }
 
 furnish(HANGANG, 101, [-3200, -2600, 3600, 4300], [
@@ -623,6 +637,16 @@ furnish(MOUNTAIN_LAKE, 108, [-1900, -1700, 1900, 2400], [
   { rect: [-1100, 1660, 1100, 2300], min: 6, max: 14, gap: 2 },
   { rect: [-800, -1700, 800, -620], min: 5, max: 12, gap: 2 },
 ]);
+
+// 실제 야경 사진에서 본 하늘 밝기: 서울·도쿄 도심은 별이 거의 안 보이고, 나가오카 강가는 덜하고, 산속은 어둡다
+HANGANG.skyglow = 1;
+NARROW_RIVER.skyglow = 1;
+SKYSCRAPER.skyglow = 0.9;
+RIVER_CITY.skyglow = 0.85;
+HARBOUR.skyglow = 0.8;
+BEACH.skyglow = 0.8;
+GRAND_RIVER.skyglow = 0.45;
+MOUNTAIN_LAKE.skyglow = 0;
 
 export const VENUES: Record<string, Venue> = {
   [HANGANG.id]: HANGANG,
