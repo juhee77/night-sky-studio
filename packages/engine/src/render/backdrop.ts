@@ -123,7 +123,8 @@ export function paintBackdrop(
     ctx.fillRect(rnd() * w, rnd() * h * 0.7, s, s);
   }
 
-  const X = 6000;
+  // 강을 따라 지평선까지 보이게 넉넉히 (범위 밖 먼 도시가 12km까지 이어진다)
+  const X = 14000;
   // 낮게 깔린 구름: 하늘을 덮는 천장. 이보다 높이 터지는 불꽃은 구름 속에 묻힌다.
   if (cloud) {
     fillWorld(ctx, m, [[-X, cloud, -1500], [X, cloud, -1500], [X, cloud, 6000], [-X, cloud, 6000]], w, h, 'rgba(52, 56, 92, 0.72)');
@@ -174,7 +175,7 @@ export function paintBackdrop(
     ctx.fillRect(0, 0, w, h);
   }
 
-  fillWorld(ctx, m, [[-X, 0, -5000], [X, 0, -5000], [X, 0, venue.nearShoreZ], [-X, 0, venue.nearShoreZ]], w, h, venue.nearGround);
+  fillWorld(ctx, m, [[-X, 0, -9000], [X, 0, -9000], [X, 0, venue.nearShoreZ], [-X, 0, venue.nearShoreZ]], w, h, venue.nearGround);
 
   // 발사 위치 표시 (위에서 보기)
   const scale = Math.max(1, h / 700);

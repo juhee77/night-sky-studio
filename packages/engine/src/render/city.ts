@@ -6,7 +6,7 @@
 import { RENDER_STRIDE } from '../sim.ts';
 import type { Vec3 } from '../show.ts';
 import { mulberry32 } from '../rng.ts';
-import { GLOWS, type BridgeShape, type Crossing, type Hill, type Landmark, type Venue } from '../venues.ts';
+import { GLOWS, buildingDepth, type BridgeShape, type Crossing, type Hill, type Landmark, type Venue } from '../venues.ts';
 
 /** 꼭짓점 하나: 위치(3) 법선(3) 면 위 자리 m(2) 건물 번호·종류(2) */
 export const CITY_STRIDE = 10;
@@ -474,9 +474,8 @@ const LED: Vec3 = [0.92, 0.94, 1];
 export function buildCityMesh(venue: Venue): CityMesh {
   const b = new Builder();
   venue.buildings.forEach((bd, i) => {
-    const width = bd.x1 - bd.x0;
     // 깊이는 폭에 맞춰 (가늘고 높은 탑도 너무 얇지 않게)
-    const depth = Math.max(12, Math.min(45, width * 0.9));
+    const depth = buildingDepth(bd);
     // 120m 넘는 고층은 늘 불 켜진 사무실로 (음수 번호). 야경 사진에서 꺼진 초고층은 드물다
     b.box(bd.x0, bd.x1, bd.z, bd.z + depth, 0, bd.height, bd.height > 120 ? -11 - i : 11 + i, KIND_BUILDING);
     // 항공 장애등: 높은 건물은 지붕 모서리에 빨간 등을 켠다 (항공법은 60m부터지만, 여의도 야경 사진에서

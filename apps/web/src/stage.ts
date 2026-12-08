@@ -16,6 +16,8 @@ import {
   paintBackdrop,
   writeCityTraffic,
   planShots,
+  eyeClear,
+  sightClear,
   shotCamera,
   projectPoint,
   soundDelay,
@@ -141,7 +143,8 @@ export class Stage {
       const barges = this.sim.show.launchers.filter((l) => l.kind === 'barge');
       const n = Math.max(1, barges.length);
       const center: Vec3 = [barges.reduce((s, l) => s + l.pos[0], 0) / n, 170, barges.reduce((s, l) => s + l.pos[2], 0) / n];
-      this.shots = planShots(this.sim.launches, Object.values(this.venue.seats), Math.max(this.sim.duration, 10), this.sim.show.seed, center);
+      const venue = this.venue;
+      this.shots = planShots(this.sim.launches, Object.values(venue.seats), Math.max(this.sim.duration, 10), this.sim.show.seed, center, (eye) => eyeClear(venue, eye) && sightClear(venue, eye, center));
       this.shotsFor = this.sim.launches;
     }
     return shotCamera(this.shots, t) ?? Object.values(this.venue.seats)[0];
@@ -286,7 +289,9 @@ export class Stage {
   layout(): void {
     // 터치 기기(휴대폰·태블릿)는 화소를 1.5배까지만: 빛나는 점이라 티가 거의 안 나고 그래픽 부담은 크게 준다.
     const maxDpr = matchMedia('(pointer: coarse)').matches ? 1.5 : 2;
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr) * (this.sim.density < 0.5 ? 0.75 : 1);
+    // 그래픽 카드 없이 CPU로 그리는 기기는 화소를 반으로 (도시 모형을 그리느라 화면이 굳지 않게)
+    const soft = this.renderer?.software ? 0.5 : 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr) * (this.sim.density < 0.5 ? 0.75 : 1) * soft;
     const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
     const cam = this.seat;
