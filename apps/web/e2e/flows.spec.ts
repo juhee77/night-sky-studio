@@ -204,3 +204,18 @@ test('무대를 끌면 지금 화면에서 그대로 3D 자유 시점으로 넘�
   await expect(page.locator('#toast')).toContainText('카메라를 돌려 보는 중');
   await expect(page.locator('#seat')).toHaveValue('free');
 });
+
+test('자유 시점에서 휠로 계속 멀어지면 도시 범위 끝에서 멈추고 알려 준다', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#intro-skip').click({ timeout: 15_000 });
+  const box = (await page.locator('#stage').boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 80, y + 10, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('#seat')).toHaveValue('free');
+  for (let i = 0; i < 60; i++) await page.mouse.wheel(0, 200);
+  await expect(page.locator('#toast')).toContainText('도시의 끝');
+});

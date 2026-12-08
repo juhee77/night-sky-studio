@@ -30,6 +30,31 @@ export const SKIES: Record<Sky, SkyLook> = {
 
 export const SKY_IDS = Object.keys(SKIES) as Sky[];
 
+function mixHex(a: string, b: string, t: number): string {
+  const n = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  let out = '#';
+  for (let i = 0; i < 3; i++) out += Math.round(n(a, i) + (n(b, i) - n(a, i)) * t).toString(16).padStart(2, '0');
+  return out;
+}
+
+/**
+ * 도시 불빛이 비친 하늘 (빛 공해). 가로등·간판 빛이 공기와 구름에 흩어져
+ * 지평선 쪽이 보랏빛·갈색으로 밝아지고 어두운 별은 묻힌다 (서울 한강 야경 사진에서 하늘은 거의 별 없이 자줏빛 회색).
+ * glow는 0~1. 안개·눈 오는 밤에는 그 빛이 안개에 퍼져 하늘 전체가 누렇게 밝아진다.
+ */
+export function cityGlow(look: SkyLook, glow: number): SkyLook {
+  if (!glow) return look;
+  const g = Math.max(0, Math.min(1, glow));
+  const hazy = look.fog > 0;
+  return {
+    ...look,
+    top: mixHex(look.top, hazy ? '#2a2420' : '#140f1c', g * (hazy ? 0.6 : 0.75)),
+    horizon: mixHex(look.horizon, hazy ? '#5a4a3c' : '#3c2c3a', g * (hazy ? 0.6 : 0.8)),
+    water: mixHex(look.water, '#1a1420', g * 0.5),
+    stars: Math.round(look.stars * (1 - 0.9 * g)),
+  };
+}
+
 const FLAKES = 500;
 
 /**

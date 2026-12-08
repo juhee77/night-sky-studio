@@ -24,8 +24,9 @@ export interface Seat extends Camera {
 /** 다리 모양: 교각 위 상판, 강철 아치, 주탑과 늘어진 케이블 */
 export type BridgeShape =
   | { kind: 'girder'; z: number; deckY: number; x0: number; x1: number; piers: number[] }
-  | { kind: 'arch'; z: number; deckY: number; x0: number; x1: number; span: number; rise: number }
-  | { kind: 'suspension'; z: number; deckY: number; x0: number; x1: number; towers: number[]; towerH: number; doubleDeck?: boolean; rainbow?: boolean }
+  /** 강철 아치. pylons면 양 끝에 돌탑(시드니), 아니면 아치 윤곽을 따라 흰 조명(스미다강 다리처럼) */
+  | { kind: 'arch'; z: number; deckY: number; x0: number; x1: number; span: number; rise: number; pylons?: boolean }
+  | { kind: 'suspension'; z: number; deckY: number; x0: number; x1: number; towers: number[]; towerH: number; doubleDeck?: boolean; /** 밤 조명: 하얀 주탑, 상판 빛띠, 케이블 조명 알 (광안대교) */ lit?: boolean }
   /** 철골 트러스 다리: 교각 사이마다 높이 trussH의 W자 트러스 (나가오카 오하시처럼) */
   | { kind: 'truss'; z: number; deckY: number; x0: number; x1: number; piers: number[]; trussH: number }
   /** 다리 없음 (지도에서 고른 무대) */
@@ -65,6 +66,18 @@ export interface Venue {
   roads?: { z: number; y: number }[];
   /** 모래사장에 밀려오는 파도 거품 */
   surf?: boolean;
+  /**
+   * 도시를 채운 범위 [x0, z0, x1, z1]. 이 안의 땅은 건물로 차 있고,
+   * 3D 자유 시점 카메라는 이 범위 밖으로 나가지 못한다.
+   */
+  bounds?: [number, number, number, number];
+  /**
+   * 도시 불빛이 밤하늘을 밝히는 정도 (0~1, 빛 공해). 서울·도쿄 같은 큰 도시는 1에 가깝다:
+   * 하늘이 별 없이 보랏빛·갈색으로 뿌옇다. 산속 호수는 0이라 별이 잘 보인다.
+   */
+  skyglow?: number;
+  /** 거리 가로등 [x, z] (도시를 채울 때 블록 앞뒤 길가에 하나씩 세운다) */
+  streetLamps?: [number, number][];
   /** 강을 가로지르는 다리들 (남북 방향, 3D 도시로만 그린다) */
   crossings?: Crossing[];
 }
@@ -79,7 +92,7 @@ export interface Hill {
 }
 
 /** 빛깔: 조명을 받는 건물 겉면 (셰이더의 색표와 같은 순서) */
-export const GLOWS = ['warm', 'gold', 'white', 'skytree', 'red', 'cyan', 'amber', 'blue'] as const;
+export const GLOWS = ['warm', 'gold', 'white', 'skytree', 'red', 'cyan', 'amber', 'blue', 'stone'] as const;
 export type Glow = (typeof GLOWS)[number];
 
 /** 층을 쌓은 탑: 아래에서 위로 [바닥 높이, 꼭대기 높이, 아래 반지름, 위 반지름] */
@@ -203,15 +216,15 @@ export const HARBOUR: Venue = {
   ]),
   // 크게 휜 강철 아치. 새해 쇼에서 다리 위 나이아가라가 흘러내린다.
   // 시드니 하버 브리지: 경간 503m, 아치 꼭대기 물 위 134m, 상판 49m, 양 끝 화강암 탑 89m.
-  bridge: { kind: 'arch', z: 520, deckY: 50, x0: -1100, x1: 900, span: 500, rise: 85 },
+  bridge: { kind: 'arch', z: 520, deckY: 50, x0: -1100, x1: 900, span: 500, rise: 85, pylons: true },
   // 다리 왼쪽 앞으로 튀어나온 곶(베넬롱 포인트)에 오페라하우스, 건너편 도심에 시드니 타워
-  land: [[[-1000, 1100], [-300, 1100], [-330, 480], [-380, 270], [-480, 225], [-610, 260], [-720, 440], [-1000, 600]]],
+  land: [[[-1000, 1100], [-200, 1100], [-230, 480], [-280, 270], [-380, 225], [-510, 260], [-620, 440], [-1000, 600]]],
   landmarks: [
     {
-      kind: 'shells', name: '오페라하우스', facing: 0, glow: 'white', podium: [-570, -390, 280, 480, 9],
+      kind: 'shells', name: '오페라하우스', facing: 0, glow: 'white', podium: [-470, -290, 280, 480, 9],
       shells: [
-        [-520, 340, 30, 36], [-520, 385, 52, 50], [-520, 435, 64, 58], [-520, 475, 40, 44],
-        [-440, 335, 24, 30], [-440, 375, 42, 42], [-440, 418, 52, 48], [-440, 455, 32, 36],
+        [-420, 340, 30, 36], [-420, 385, 52, 50], [-420, 435, 64, 58], [-420, 475, 40, 44],
+        [-340, 335, 24, 30], [-340, 375, 42, 42], [-340, 418, 52, 48], [-340, 455, 32, 36],
       ],
     },
     { kind: 'tower', name: '시드니 타워', x: -700, z: 1480, sides: 10, tiers: [[0, 250, 4, 4], [250, 262, 15, 17], [262, 280, 17, 15], [280, 309, 1.8, 0.3]], glow: 'gold', glowFrom: 250 },
@@ -230,7 +243,7 @@ export const HARBOUR: Venue = {
     { id: 'ground', kind: 'frame', pos: [0, 0, -380] },
   ],
   // 항구 안쪽, 아치 다리 앞 (오페라하우스 곶은 빼고)
-  permit: { zones: [[-300, -350, 1000, 420], [-1000, -350, -300, 150]], maxBarges: 6 },
+  permit: { zones: [[-200, -350, 1000, 420], [-1000, -350, -200, 150]], maxBarges: 6 },
 };
 
 export const BEACH: Venue = {
@@ -245,8 +258,8 @@ export const BEACH: Venue = {
     { z: 2600, min: 60, max: 260, gap: 30, from: -3400, to: -1300, tallChance: 0.25 },
     { z: 2900, min: 50, max: 200, gap: 40, from: 1200, to: 3400, tallChance: 0.2 },
   ]),
-  // 광안대교: 2층 현수교, 주경간 500m, 주탑 물 위 116m. 밤에는 케이블을 따라 빛깔이 바뀌는 조명.
-  bridge: { kind: 'suspension', z: 900, deckY: 30, x0: -2600, x1: 2600, towers: [-250, 250], towerH: 86, doubleDeck: true, rainbow: true },
+  // 광안대교: 2층 현수교, 주경간 500m, 주탑 물 위 116m. 밤에는 하얀 주탑, 상판 옆 빛띠, 케이블의 자주빛 조명 알.
+  bridge: { kind: 'suspension', z: 900, deckY: 30, x0: -2600, x1: 2600, towers: [-250, 250], towerH: 86, doubleDeck: true, lit: true },
   surf: true,
   // 왼쪽 멀리 해운대 마린시티 초고층 숲, 그 뒤 장산. 오른쪽은 숲이 덮인 이기대 언덕
   landmarks: [
@@ -286,7 +299,8 @@ export const NARROW_RIVER: Venue = {
     { z: 320, min: 25, max: 70, gap: 8 },
     { z: 520, min: 40, max: 120, gap: 20, tallChance: 0.12 },
   ]),
-  bridge: { kind: 'girder', z: 120, deckY: 12, x0: -900, x1: 900, piers: Array.from({ length: 13 }, (_, i) => -720 + i * 120) },
+  // 강을 한 번에 건너는 낮은 강철 아치 다리: 밤에는 아치 윤곽을 따라 흰 조명이 줄지어 물에 길게 비친다
+  bridge: { kind: 'arch', z: 120, deckY: 12, x0: -500, x1: 500, span: 300, rise: 34 },
   // 낮은 동네 위로 솟은 도쿄 스카이트리(634m, 전망대 350m·450m, 밤에는 옅은 하늘빛),
   // 강가에 금빛 아사히 맥주 빌딩, 강둑을 따라 등불(초롱) 줄
   landmarks: [
@@ -294,7 +308,10 @@ export const NARROW_RIVER: Venue = {
       kind: 'tower', name: '도쿄 스카이트리', x: 650, z: 1250, sides: 12, glow: 'skytree',
       tiers: [[0, 50, 34, 30], [50, 340, 30, 14], [340, 375, 22, 22], [375, 445, 12, 11], [445, 455, 15, 15], [455, 495, 9, 7], [495, 634, 5, 1.2]],
     },
-    { kind: 'tower', name: '아사히 맥주 빌딩', x: -230, z: 240, sides: 4, rot: SQ, tiers: [[0, 100, 24, 24], [100, 106, 22, 20]], glow: 'gold', topLamp: false },
+    // 아사히 맥주 빌딩: 맥주잔 모양 탑(창이 켜진 사무실), 꼭대기는 거품처럼 흰 층.
+    // 옆 낮은 검은 홀(슈퍼 드라이 홀) 지붕 위에 누운 금색 불꽃 조형물
+    { kind: 'tower', name: '아사히 맥주 빌딩', x: -230, z: 240, sides: 4, rot: SQ, tiers: [[0, 92, 22, 22], [92, 100, 25, 25], [100, 104, 23, 23]], glow: 'white', glowFrom: 92, topLamp: false },
+    { kind: 'tower', name: '슈퍼 드라이 홀', x: -165, z: 240, sides: 4, rot: SQ, tiers: [[0, 30, 18, 18], [30, 38, 14, 14], [38, 46, 24, 5]], glow: 'gold', glowFrom: 30, topLamp: false },
   ],
   lampRows: [lamps(-1400, 1400, 166, 4, 6, [1, 0.5, 0.2], 1.6, 0.55)],
   seats: {
@@ -492,6 +509,144 @@ export const HANGANG: Venue = {
   // 원효대교 서쪽 강 가운데 (다리에서 80m 넘게)
   permit: { zones: [[-700, -380, 880, 400]], maxBarges: 5 },
 };
+
+/** 거리 블록으로 채울 구역: 범위 [x0, z0, x1, z1]와 건물 높이 */
+interface FillZone {
+  rect: [number, number, number, number];
+  min: number;
+  max: number;
+  /** 아주 높은 건물이 나올 비율 */
+  tall?: number;
+  /** 건물 사이 간격 배수 (빽빽한 동네는 작게) */
+  gap?: number;
+}
+
+/**
+ * 범위 안 땅을 거리 블록처럼 채운다. 120m 블록마다 20m 길을 남기고, 블록 안에 건물을 줄줄이 세운다.
+ * 이미 있는 건물·랜드마크·언덕·관람석 둘레·물가 산책로·물 위로 튀어나온 땅은 비워 둔다.
+ * 범위 가장자리로 갈수록 낮아져 도시 끝이 절벽처럼 끊기지 않는다. 자리만으로 정해진다.
+ */
+function furnish(v: Venue, seed: number, bounds: [number, number, number, number], zones: FillZone[], clear: [number, number, number, number][] = []): void {
+  v.bounds = bounds;
+  const rnd = mulberry32(seed);
+  // 차지한 땅: 10m 격자
+  const taken = new Set<string>();
+  const cell = 10;
+  const mark = (x0: number, x1: number, z0: number, z1: number, on: boolean): boolean => {
+    for (let x = Math.floor(x0 / cell); x <= Math.floor(x1 / cell); x++) {
+      for (let z = Math.floor(z0 / cell); z <= Math.floor(z1 / cell); z++) {
+        if (!on && taken.has(`${x},${z}`)) return false;
+        if (on) taken.add(`${x},${z}`);
+      }
+    }
+    return true;
+  };
+  const depthOf = (w: number) => Math.max(12, Math.min(45, w * 0.9));
+  for (const b of v.buildings) mark(b.x0 - 4, b.x1 + 4, b.z - 4, b.z + depthOf(b.x1 - b.x0) + 4, true);
+  for (const lm of v.landmarks ?? []) {
+    if (lm.kind === 'tower') {
+      const r = Math.max(...lm.tiers.map((t) => t[2])) + 25;
+      mark(lm.x - r, lm.x + r, lm.z - r, lm.z + r, true);
+    } else if (lm.kind === 'trees') mark(lm.x0, lm.x1, lm.z0, lm.z1, true);
+    else if (lm.podium) mark(lm.podium[0] - 30, lm.podium[1] + 30, lm.podium[2] - 30, lm.podium[3] + 30, true);
+  }
+  for (const h of v.hills ?? []) mark(h.x - h.rx * 0.8, h.x + h.rx * 0.8, h.z - h.rz * 0.8, h.z + h.rz * 0.8, true);
+  for (const seat of Object.values(v.seats)) if (!seat.plan) mark(seat.eye[0] - 90, seat.eye[0] + 90, seat.eye[2] - 90, seat.eye[2] + 90, true);
+  for (const [x0, z0, x1, z1] of clear) mark(x0, x1, z0, z1, true);
+  const [near, far] = waterSpan(v);
+  const onLand = (z0: number, z1: number) => z1 < near - 120 || z0 > far + 30;
+  const inLand = (x: number, z: number) =>
+    (v.land ?? []).some((poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, zi] = poly[i];
+        const [xj, zj] = poly[j];
+        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      }
+      return inside;
+    });
+  const [bx0, bz0, bx1, bz1] = bounds;
+  const added: Building[] = [];
+  const lamps: [number, number][] = [];
+  for (const zone of zones) {
+    const [zx0, zz0, zx1, zz1] = zone.rect;
+    const gap = zone.gap ?? 1;
+    for (let z = zz0; z < zz1; z += (60 * gap + 10) * (1 + Math.max(0, Math.abs(z) - 1200) / 2400)) {
+      let x = zx0 + rnd() * 20;
+      while (x < zx1) {
+        // 블록 사이 길
+        if (((x - zx0) % 140) > 120) {
+          x += 20;
+          continue;
+        }
+        // 멀리 있는 블록은 큰 덩어리로 (보이는 모습은 같고 꼭짓점은 준다)
+        const w = (22 + rnd() * 40) * Math.min(1.6, gap) * (1 + Math.max(0, Math.abs(z) - 1200) / 1800);
+        const d = depthOf(w);
+        if (onLand(z, z + d) && !inLand(x + w / 2, z + d / 2) && mark(x, x + w, z, z + d, false)) {
+          // 가장자리로 갈수록 낮게
+          const edge = Math.min(1, (x - bx0) / 600, (bx1 - x - w) / 600, (z - bz0) / 600, (bz1 - z - d) / 600);
+          const tall = rnd() < (zone.tall ?? 0.06) ? 1.8 : 1;
+          const h = Math.max(6, (zone.min + rnd() * (zone.max - zone.min)) * tall * (0.35 + 0.65 * Math.max(0, edge)));
+          added.push({ x0: x, x1: x + w, z, height: Math.round(h), windows: [] });
+          // 블록 앞뒤 길가 가로등 (위에서 보면 길이 불빛 줄로 이어진다)
+          lamps.push([x + rnd() * w, z - 6], [x + rnd() * w, z + d + 6]);
+          mark(x, x + w, z, z + d, true);
+        }
+        x += w + (6 + rnd() * 14) * gap;
+      }
+    }
+  }
+  v.buildings = [...v.buildings, ...added];
+  v.streetLamps = lamps;
+}
+
+furnish(HANGANG, 101, [-3200, -2600, 3600, 4300], [
+  { rect: [-3200, 600, 3600, 4300], min: 30, max: 110, tall: 0.1 },
+  { rect: [-3200, -2600, 2400, -640], min: 25, max: 90, tall: 0.08 },
+]);
+furnish(RIVER_CITY, 102, [-3000, -2300, 3000, 3400], [
+  { rect: [-3000, 860, 3000, 3400], min: 30, max: 130, tall: 0.1 },
+  { rect: [-3000, -2300, 3000, -760], min: 15, max: 60 },
+]);
+furnish(HARBOUR, 103, [-2600, -2300, 2600, 3100], [
+  { rect: [-2600, 1140, 2600, 3100], min: 20, max: 90, tall: 0.08 },
+  { rect: [-2600, -2300, 2600, -820], min: 10, max: 45 },
+]);
+furnish(BEACH, 104, [-3800, -2300, 3800, 3600], [
+  // 광안리 해변 뒤 거리 (관람석 뒤)
+  { rect: [-3800, -2300, 3800, -740], min: 15, max: 70, tall: 0.1 },
+  // 해운대 쪽과 용호동 쪽 해안 도시
+  { rect: [-3800, 2300, -1300, 3600], min: 40, max: 160, tall: 0.15 },
+  { rect: [1200, 2600, 3800, 3600], min: 30, max: 140, tall: 0.12 },
+]);
+furnish(NARROW_RIVER, 105, [-1800, -1600, 1800, 2300], [
+  { rect: [-1800, 190, 1800, 2300], min: 8, max: 40, tall: 0.04, gap: 0.6 },
+  { rect: [-1800, -1600, 1800, -360], min: 8, max: 35, tall: 0.03, gap: 0.6 },
+]);
+furnish(GRAND_RIVER, 106, [-3500, -3000, 3500, 3600], [
+  // 둑 너머 낮은 시가지 (둔치와 둑은 비운다)
+  { rect: [-3500, 1480, 3500, 3000], min: 8, max: 30, tall: 0.04, gap: 1.2 },
+  { rect: [-3500, -3000, 3500, -1760], min: 8, max: 25, tall: 0.03, gap: 1.2 },
+]);
+furnish(SKYSCRAPER, 107, [-2500, -2100, 2500, 2700], [
+  { rect: [-2500, 740, 2500, 2700], min: 60, max: 220, tall: 0.2 },
+  { rect: [-2500, -2100, 2500, -640], min: 20, max: 80, tall: 0.08 },
+]);
+furnish(MOUNTAIN_LAKE, 108, [-1900, -1700, 1900, 2400], [
+  // 호숫가 작은 마을
+  { rect: [-1100, 1660, 1100, 2300], min: 6, max: 14, gap: 2 },
+  { rect: [-800, -1700, 800, -620], min: 5, max: 12, gap: 2 },
+]);
+
+// 실제 야경 사진에서 본 하늘 밝기: 서울·도쿄 도심은 별이 거의 안 보이고, 나가오카 강가는 덜하고, 산속은 어둡다
+HANGANG.skyglow = 1;
+NARROW_RIVER.skyglow = 1;
+SKYSCRAPER.skyglow = 0.9;
+RIVER_CITY.skyglow = 0.85;
+HARBOUR.skyglow = 0.8;
+BEACH.skyglow = 0.8;
+GRAND_RIVER.skyglow = 0.45;
+MOUNTAIN_LAKE.skyglow = 0;
 
 export const VENUES: Record<string, Venue> = {
   [HANGANG.id]: HANGANG,

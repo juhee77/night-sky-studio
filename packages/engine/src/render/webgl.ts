@@ -41,6 +41,7 @@ uniform vec3 uEye;
 uniform vec2 uShore;     // 물이 있는 북쪽 범위 (가까운 강가 z, 먼 강가 z)
 uniform float uFog;      // 안개: 이 거리마다 빛이 1/e로 줄어든다 (0이면 안개 없음)
 out vec4 vColor;
+out float vMirror;
 void main() {
   vec3 p = vec3(aPos.x, aPos.y * uMirror, aPos.z);
   vec4 clip = uViewProj * vec4(p, 1.0);
@@ -58,20 +59,25 @@ void main() {
     if (hitZ < uShore.x || hitZ > uShore.y) a = 0.0;
   }
   vColor = vec4(aColor.rgb, a);
-  gl_PointSize = size;
+  vMirror = uMirror;
+  // 물에 비친 불빛은 잔물결에 세로로 길게 늘어진다 (한강 야경 사진의 빛기둥). 점을 키우고 가는 세로 줄로 그린다
+  gl_PointSize = uMirror < 0.0 ? min(size * 4.0, uMaxPoint) : size;
 }`;
 
 const POINT_FS = `#version 300 es
 precision mediump float;
 in vec4 vColor;
+in float vMirror;
 out vec4 outColor;
 void main() {
   vec2 d = gl_PointCoord * 2.0 - 1.0;
+  // 비친 모습: 점을 4배로 키우고 폭은 1/4로, 위아래로 긴 빛기둥 (점 하나보다 길이만큼 빛이 넓게 퍼진다)
+  if (vMirror < 0.0) d.x *= 4.0;
   float r2 = dot(d, d);
   if (r2 > 1.0) discard;
   float core = exp(-r2 * 10.0);
   float halo = (1.0 - r2) * (1.0 - r2) * 0.5;
-  float a = (core + halo) * vColor.a;
+  float a = (core + halo) * vColor.a * (vMirror < 0.0 ? 0.5 : 1.0);
   outColor = vec4(vColor.rgb * a, a);
 }`;
 
@@ -114,7 +120,13 @@ uniform vec3 uEye;
 uniform vec2 uShore;
 uniform float uFog;
 out vec4 outColor;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// sin을 쓰지 않는 해시 (Dave Hoskins). sin(큰 수)는 GPU마다 정밀도가 무너져, 번호가 큰 건물(수천 번째)은
+// 창이 모두 꺼진 값만 나왔다
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
 void main() {
   if (uMirror < 0.0) {
     // 비친 모습이 실제로 물 위에 떨어지는 곳만 (강가 땅 위는 그리지 않는다)
@@ -122,9 +134,17 @@ void main() {
     float hitZ = uEye.z + (vWorld.z - uEye.z) * t;
     if (hitZ < uShore.x || hitZ > uShore.y) discard;
   }
+  if (vInfo.y > 3.5) {
+    // 가로등이 비춘 길바닥: 가운데가 밝고 가장자리로 부드럽게 사라지는 빛 (빛으로 더해 그린다)
+    float r2 = dot(vUv, vUv);
+    vec3 pool = vNormal * exp(-r2 * 3.0) * max(0.0, 1.0 - r2 * 0.5) * uWindows * 3.0;
+    if (uFog > 0.0) pool *= exp(-vDist / uFog);
+    outColor = vec4(pool * uFade, 1.0);
+    return;
+  }
   bool bridge = vInfo.y > 0.5 && vInfo.y < 1.5;
   bool terrain = vInfo.y > 1.5 && vInfo.y < 2.5;
-  bool glowing = vInfo.y > 2.5;
+  bool glowing = vInfo.y > 2.5 && vInfo.y < 3.5;
   float up = max(vNormal.y, 0.0);
   vec3 base = bridge ? vec3(0.035, 0.04, 0.085) : vec3(0.02, 0.022, 0.042);
   if (terrain) {
@@ -140,12 +160,13 @@ void main() {
     int k = int(vInfo.x + 0.5);
     vec3 tone = k == 0 ? vec3(1.0, 0.78, 0.5)      // warm
       : k == 1 ? vec3(1.0, 0.72, 0.28)             // gold
-      : k == 2 ? vec3(0.95, 0.93, 0.86)            // white
-      : k == 3 ? vec3(0.55, 0.75, 1.0)             // skytree
+      : k == 2 ? vec3(1.0, 0.92, 0.78)             // white (투광등의 크림빛)
+      : k == 3 ? vec3(0.75, 1.15, 1.6)             // skytree (사진처럼 밝은 하늘빛)
       : k == 4 ? vec3(1.0, 0.2, 0.15)              // red
       : k == 5 ? vec3(0.4, 0.9, 1.0)               // cyan
       : k == 6 ? vec3(1.0, 0.55, 0.15)             // amber
-      : vec3(0.35, 0.5, 1.0);                      // blue
+      : k == 7 ? vec3(0.35, 0.5, 1.0)              // blue
+      : vec3(0.5, 0.42, 0.32);                     // stone (아래에서 비춘 화강암)
     float lift = 0.55 + 0.45 * exp(-vUv.y / 150.0);
     float mull = 0.85 + 0.15 * step(0.5, fract(vUv.x / 3.0));
     float shade = 0.6 + 0.4 * max(-vNormal.z, 0.0) + 0.2 * up;
@@ -154,30 +175,63 @@ void main() {
     c += g;
   }
   if (!bridge && !terrain && !glowing && abs(vNormal.y) < 0.5) {
-    // 창문: 가로 4m, 층 높이 3.6m 격자. 실제 야경처럼 사무실 한 칸(창 6개 × 한 층)씩 불이 켜져
-    // 가로 띠를 이루고, 켜진 칸 안에서도 몇 개는 꺼져 있다. 띠마다 빛깔(따뜻한 빛·형광등 흰빛)이 다르다.
+    // 창문: 가로 4m, 층 높이 3.6m 격자. 실제 야경 사진처럼 건물마다 성격이 다르다.
+    //   아파트(약 45%): 집(창 2개)마다 따로 켜진 따뜻한 빛, 밝기·색온도가 집마다 다르고 가끔 TV의 푸른빛.
+    //   사무실(약 40%): 한 층의 한 칸(창 6개)이 통째로 켜진 흰 형광·LED 빛, 늦은 밤이라 꺼진 층이 많다.
+    //   잠든 건물(약 15%): 거의 다 꺼져 있다.
     // 멀어서 창이 작아지면 창 무늬 없이 띠로만, 띠가 2화소보다 얇아지면 층 묶음을 두 배씩 키운다
     // (화소보다 작은 무늬가 카메라 움직임에 반짝이지 않게).
+    float id = vInfo.x * 17.13;
+    float kind = hash(vec2(vInfo.x * 3.71, 1.37));
+    bool landmark = vInfo.x < 0.0; // 랜드마크와 초고층
+    bool office = landmark || (kind > 0.45 && kind < 0.85);
+    bool sleepy = !landmark && kind >= 0.85;
     float px = max(fwidth(vUv.x) / 4.0, fwidth(vUv.y) / 3.6);
     float k = exp2(max(0.0, ceil(log2(px * 2.0))));
     vec2 cell = floor(vUv / vec2(4.0, 3.6));
     vec2 f = fract(vUv / vec2(4.0, 3.6));
-    vec2 group = vec2(floor(cell.x / 6.0), floor(cell.y / k));
-    vec2 gf = fract(vec2(cell.x / 6.0, vUv.y / (3.6 * k)));
-    float bandLit = step(1.0 - uWindows * 0.55, hash(group + vInfo.x * 17.13 + k));
-    float lit = bandLit * step(0.22, hash(cell + 5.3));
-    vec3 tone = mix(vec3(1.0, 0.72, 0.42), vec3(0.8, 0.88, 1.0), step(0.7, hash(group * 1.7 + vInfo.x)));
-    float bright = 0.45 + 0.25 * hash(group + 3.1);
+    float unitW = office ? 6.0 : 2.0;
+    vec2 group = vec2(floor(cell.x / unitW), floor(cell.y / k));
+    vec2 gf = fract(vec2(cell.x / unitW, vUv.y / (3.6 * k)));
+    // 불꽃놀이를 하는 저녁 8~9시 무렵: 사무실은 절반 넘게 켜져 있다 (여의도 야경 사진에서 오피스 창은 거의 빽빽한 흰 격자)
+    float rate = uWindows * (office ? 1.9 : sleepy ? 0.3 : 1.7);
+    float on = step(1.0 - rate, hash(group + id + k));
+    float lit = on * step(office ? 0.12 : 0.3, hash(cell + 5.3 + id));
+    float h1 = hash(group * 1.7 + id);
+    vec3 warm = mix(vec3(1.0, 0.58, 0.28), vec3(1.0, 0.82, 0.58), h1);
+    vec3 cool = mix(vec3(0.76, 0.85, 1.0), vec3(0.96, 0.97, 0.9), h1);
+    vec3 tone = office
+      ? mix(cool, warm, step(0.85, hash(group + 9.1)))
+      : mix(warm, vec3(0.55, 0.68, 1.0), step(0.94, hash(cell + id + 2.2)));
+    // 커튼과 조명 차이: 집마다 밝기가 크게 다르다
+    // 사진에서 켜진 창은 하얗게 날아갈 만큼 밝다 (블룸 문턱을 넘어 살짝 번진다)
+    float bright = office ? 0.95 + 0.4 * h1 : 0.4 + 0.9 * hash(cell * 1.31 + id) * (0.4 + 0.6 * hash(group + 4.4));
     vec3 dark = vec3(0.012, 0.016, 0.03);
-    float win = step(0.22, f.x) * step(f.x, 0.78) * step(0.28, f.y) * step(f.y, 0.78);
+    float win = office
+      ? step(0.1, f.x) * step(f.x, 0.9) * step(0.2, f.y) * step(f.y, 0.86)
+      : step(0.22, f.x) * step(f.x, 0.78) * step(0.28, f.y) * step(f.y, 0.78);
     vec3 near = win * (lit * tone * bright + (1.0 - lit) * dark);
-    // 띠: 칸 가장자리를 조금 비워 묶음끼리 붙지 않게, 창 면적만큼 어둡게
+    // 띠: 칸 가장자리를 조금 비워 묶음끼리 붙지 않게, 창 면적과 켜진 비율만큼 어둡게
     float strip = step(0.06, gf.x) * step(gf.x, 0.94) * step(0.3, gf.y) * step(gf.y, 0.75);
-    vec3 band = strip * (bandLit * tone * bright * 0.5 + (1.0 - bandLit) * dark);
+    vec3 band = strip * (on * tone * bright * (office ? 0.8 : 0.65) + (1.0 - on) * dark);
     vec3 glow = mix(near, band, smoothstep(0.12, 0.25, px));
+    // 1층 상가·로비 불빛 (건물 몇 곳)
+    float shop = step(vUv.y, 4.2) * step(0.45, hash(vec2(floor(vUv.x / 9.0), id)));
+    glow += shop * uWindows * (office ? vec3(0.9, 0.88, 0.8) * 0.5 : vec3(1.0, 0.66, 0.35) * 0.35);
+    // 멀수록 공기에 묻혀 흐려지고 빛깔이 바랜다
+    float air = exp(-vDist / 9000.0);
+    glow = mix(vec3(dot(glow, vec3(0.3, 0.45, 0.25))) * vec3(1.0, 0.86, 0.72), glow, 0.4 + 0.6 * air) * (0.6 + 0.4 * air);
     // 물에 비친 모습은 잔물결에 번져 창 무늬 대신 세로로 늘어진 빛줄기가 된다
-    if (uMirror < 0.0) glow = uWindows * vec3(0.95, 0.72, 0.48) * 0.5 * step(0.55, hash(vec2(floor(vWorld.x / 6.0), vInfo.x)));
+    if (uMirror < 0.0) {
+      // 켜진 창이 있는 세로 줄만 빛기둥이 되고, 잔물결이 그 줄을 가로로 잘게 끊는다 (사진의 흔들리는 빛줄기).
+      // 물결은 화면 줄과 세계 x로 정해 카메라가 서 있으면 가만히 있다
+      float col = step(0.45, hash(vec2(floor(vWorld.x / 5.0), vInfo.x)));
+      float ripple = step(0.4, hash(vec2(floor(gl_FragCoord.y / 2.0), floor(vWorld.x / 2.5))));
+      glow = uWindows * tone * (office ? 1.1 : 0.8) * col * ripple * (0.5 + 0.5 * exp(-vUv.y / 120.0));
+    }
     c += glow;
+    // 벽은 완전한 검정이 아니다: 도시 불빛이 비친 하늘빛, 아래쪽은 가로등이 비춘다
+    c += vec3(0.008, 0.009, 0.016) + vec3(0.045, 0.032, 0.018) * exp(-vUv.y / 16.0) * uWindows * 2.0;
   }
   // 물에 비친 모습은 잔물결로 가로 줄이 흔들린다
   if (uMirror < 0.0) c *= 0.65 + 0.35 * sin(gl_FragCoord.y * 0.9 + vWorld.x * 0.04);
@@ -325,6 +379,7 @@ export class StageRenderer {
   private readonly cityVao: WebGLVertexArrayObject;
   private readonly cityVbo: WebGLBuffer;
   private cityCount = 0;
+  private poolStart = 0;
   private readonly lampVao: WebGLVertexArrayObject;
   private readonly lampVbo: WebGLBuffer;
   private lampCount = 0;
@@ -506,6 +561,7 @@ export class StageRenderer {
   setCity(mesh: CityMesh | null): void {
     const gl = this.gl;
     this.cityCount = mesh?.count ?? 0;
+    this.poolStart = mesh?.poolStart ?? this.cityCount;
     this.lampCount = mesh?.lampCount ?? 0;
     if (!mesh) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.cityVbo);
@@ -637,13 +693,22 @@ export class StageRenderer {
       gl.enable(gl.BLEND);
       gl.blendColor(0, 0, 0, 0.5);
       gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
-      gl.drawArrays(gl.TRIANGLES, 0, this.cityCount);
+      gl.drawArrays(gl.TRIANGLES, 0, this.poolStart);
       gl.disable(gl.BLEND);
       gl.clear(gl.DEPTH_BUFFER_BIT);
     }
     gl.uniform1f(this.cu.uMirror, 1);
     gl.uniform1f(this.cu.uFade, 1);
-    gl.drawArrays(gl.TRIANGLES, 0, this.cityCount);
+    gl.drawArrays(gl.TRIANGLES, 0, this.poolStart);
+    if (this.cityCount > this.poolStart) {
+      // 길바닥 빛 웅덩이: 건물에 가려지되(깊이 검사) 서로 겹치면 더해진다
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.depthMask(false);
+      gl.drawArrays(gl.TRIANGLES, this.poolStart, this.cityCount - this.poolStart);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);
   }
@@ -669,7 +734,8 @@ export class StageRenderer {
     gl.blendFunc(gl.ONE, gl.ONE);
     gl.uniformMatrix4fv(this.u.uViewProj, false, f.viewProj);
     gl.uniform1f(this.u.uPxPerMeter, f.pxPerMeter);
-    gl.uniform1f(this.u.uMaxPoint, this.maxPoint);
+    // 가로등·항공등은 가까워도 화면에서 작은 빛점이다 (등 크기가 아니라 눈부심 크기로 보인다). 14화소에서 멈춘다
+    gl.uniform1f(this.u.uMaxPoint, Math.min(this.maxPoint, 14));
     gl.uniform3f(this.u.uEye, f.eye[0], f.eye[1], f.eye[2]);
     gl.uniform2f(this.u.uShore, f.shore[0], f.shore[1]);
     gl.uniform1f(this.u.uFog, f.fog ?? 0);

@@ -119,6 +119,7 @@ async function boot(): Promise<void> {
   for (const s of CAMERA_SEATS) el.seat.add(new Option(s.label, s.id));
   stage.attachControls(() => {});
   stage.onFreeLook = () => (el.seat.value = 'free');
+  stage.onEdge = () => say('여기가 이 무대 도시의 끝입니다.', 2500);
   // 받는 사람은 연출 카메라로 본다 (관람석을 바꾸면 그 자리에서). 보낸 사람이 위에서 보기로 편집했더라도 마찬가지.
   stage.setSeat('director');
   el.seat.value = stage.seatId;

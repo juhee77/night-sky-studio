@@ -63,7 +63,7 @@ test('무대마다 그 장소를 알아보게 하는 지형지물이 있고, 3D 
   assert.ok(names('harbour-arch').includes('오페라하우스') && names('harbour-arch').includes('시드니 타워'));
   assert.equal(VENUES['harbour-arch'].bridge.kind, 'arch');
   const gwangan = VENUES['beach-bridge'].bridge;
-  assert.ok(gwangan.kind === 'suspension' && gwangan.doubleDeck && gwangan.rainbow, '광안대교는 2층에 무지개 조명');
+  assert.ok(gwangan.kind === 'suspension' && gwangan.doubleDeck && gwangan.lit, '광안대교는 2층에 조명');
   assert.ok(names('narrow-river').includes('도쿄 스카이트리'));
   assert.equal(GRAND_RIVER.bridge.kind, 'truss');
   assert.ok((GRAND_RIVER.banks ?? []).length > 0, '나가오카는 넓은 둔치');
@@ -73,5 +73,23 @@ test('무대마다 그 장소를 알아보게 하는 지형지물이 있고, 3D 
     assert.ok((v.landmarks?.length ?? 0) + (v.mountains?.length ?? 0) + (v.hills?.length ?? 0) > 0, `${id}: 지형지물 없음`);
     const mesh = buildCityMesh(v);
     assert.ok(mesh.vertices.every(Number.isFinite) && mesh.lamps.every(Number.isFinite), `${id}: NaN`);
+  }
+});
+
+test('무대마다 도시를 채운 범위가 있고, 관람석·발사 위치·랜드마크가 그 안에 있다', () => {
+  for (const [id, v] of Object.entries(VENUES)) {
+    assert.ok(v.bounds, `${id}: 범위 없음`);
+    const [x0, z0, x1, z1] = v.bounds!;
+    const inside = (x: number, z: number) => x >= x0 && x <= x1 && z >= z0 && z <= z1;
+    for (const [sid, s] of Object.entries(v.seats)) if (!s.plan) assert.ok(inside(s.eye[0], s.eye[2]), `${id} ${sid}`);
+    for (const l of v.launchers) assert.ok(inside(l.pos[0], l.pos[2]), `${id} ${l.id}`);
+    // 범위 안 땅이 채워져 있다: 건물이 수백 채
+    assert.ok(v.buildings.length > 150, `${id}: 건물 ${v.buildings.length}채`);
+    // 강·호수 무대의 건물은 물 위에 서지 않는다 (바다 무대는 양옆 먼 해안에 도시가 있다)
+    if (v.farShoreZ !== null) {
+      const [near, far] = [v.nearShoreZ, v.farShoreZ];
+      assert.ok(v.buildings.every((b) => b.z > far || b.z + 10 < near), `${id}: 물 위 건물`);
+    }
+    assert.ok(buildCityMesh(v).count < 250_000, `${id}: 모형이 너무 크다`);
   }
 });
