@@ -95,8 +95,8 @@ test('무대마다 도시를 채운 범위가 있고, 관람석·발사 위치·
   }
 });
 
-test('범위 밖에도 먼 도시가 이어지고, 연출 카메라는 건물 속으로 들어가지 않는다', async () => {
-  const { planShots, eyeClear } = await import('../src/index.ts');
+test('범위 밖에도 먼 도시가 이어지고, 연출 카메라는 건물 속이나 불꽃이 가리는 자리에 서지 않는다', async () => {
+  const { planShots, eyeClear, sightClear } = await import('../src/index.ts');
   const v = VENUES.hangang;
   const [x0, , x1] = v.bounds!;
   assert.ok(v.buildings.filter((b) => b.x1 < x0 || b.x0 > x1).length > 100);
@@ -104,14 +104,29 @@ test('범위 밖에도 먼 도시가 이어지고, 연출 카메라는 건물 �
   assert.equal(eyeClear(v, [892, 100, -1010]), false);
   assert.equal(eyeClear(v, [0, 100, 0]), true);
   const launches = Array.from({ length: 60 }, (_, i) => ({ burstAt: i * 2, size: i % 9 === 0 ? 10 : 3, type: 'peony' })) as never[];
-  const shots = planShots(launches, Object.values(v.seats), 120, 7, [0, 170, 0], (e) => eyeClear(v, e));
+  const center: [number, number, number] = [0, 170, 0];
+  const clear = (e: [number, number, number]) => eyeClear(v, e) && sightClear(v, e, center);
+  const seatEyes = Object.values(v.seats).map((st) => st.eye);
+  const atSeat = (e: number[]) => seatEyes.some((g) => Math.hypot(g[0] - e[0], g[1] - e[1], g[2] - e[2]) < 1);
+  const shots = planShots(launches, Object.values(v.seats), 120, 7, center, clear);
   assert.ok(shots.length > 5);
   // 움직이는 샷은 길 전체가 건물 밖이다 (막히면 관람석에 가만히 선 샷이 된다)
   for (const s of shots) {
     if (s.from.eye === s.to.eye) continue;
     for (const k of [0, 0.25, 0.5, 0.75, 1]) {
       const e = s.from.eye.map((a, i) => a + (s.to.eye[i] - a) * k) as [number, number, number];
-      assert.ok(eyeClear(v, e), `${s.kind} ${e}`);
+      assert.ok(atSeat(e) || clear(e), `${s.kind} ${e}`);
+    }
+  }
+});
+
+test('땅 위 관람석마다 불꽃 쪽 시선이 건물에 가리지 않는다', async () => {
+  const { sightClear, showCenter } = await import('../src/index.ts');
+  for (const v of Object.values(VENUES)) {
+    const [cx, cz] = showCenter(v);
+    for (const [id, st] of Object.entries(v.seats)) {
+      if (st.plan) continue;
+      assert.ok(sightClear(v, st.eye, [cx, 120, cz]), `${v.id} ${id}`);
     }
   }
 });

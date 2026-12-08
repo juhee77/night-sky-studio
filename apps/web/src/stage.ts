@@ -17,6 +17,7 @@ import {
   writeCityTraffic,
   planShots,
   eyeClear,
+  sightClear,
   shotCamera,
   projectPoint,
   soundDelay,
@@ -143,7 +144,7 @@ export class Stage {
       const n = Math.max(1, barges.length);
       const center: Vec3 = [barges.reduce((s, l) => s + l.pos[0], 0) / n, 170, barges.reduce((s, l) => s + l.pos[2], 0) / n];
       const venue = this.venue;
-      this.shots = planShots(this.sim.launches, Object.values(venue.seats), Math.max(this.sim.duration, 10), this.sim.show.seed, center, (eye) => eyeClear(venue, eye));
+      this.shots = planShots(this.sim.launches, Object.values(venue.seats), Math.max(this.sim.duration, 10), this.sim.show.seed, center, (eye) => eyeClear(venue, eye) && sightClear(venue, eye, center));
       this.shotsFor = this.sim.launches;
     }
     return shotCamera(this.shots, t) ?? Object.values(this.venue.seats)[0];

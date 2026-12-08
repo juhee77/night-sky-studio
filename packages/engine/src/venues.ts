@@ -573,6 +573,25 @@ function furnish(v: Venue, seed: number, bounds: [number, number, number, number
       return inside;
     });
   const [bx0, bz0, bx1, bz1] = bounds;
+  // 관람석에서 불꽃 쪽 시선: 그 길목의 건물은 시선보다 낮게 (낮게 터지는 80m 불꽃까지 보이게)
+  const [cx, cz] = showCenter(v);
+  const sights = Object.values(v.seats).filter((st) => !st.plan).map((st) => st.eye);
+  const sightCap = (x0: number, x1: number, z0: number, z1: number): number => {
+    let cap = Infinity;
+    const mx = (x0 + x1) / 2;
+    const mz = (z0 + z1) / 2;
+    const half = Math.hypot(x1 - x0, z1 - z0) / 2;
+    for (const e of sights) {
+      const dx = cx - e[0];
+      const dz = cz - e[2];
+      const len2 = dx * dx + dz * dz || 1;
+      const f = Math.max(0, Math.min(1, ((mx - e[0]) * dx + (mz - e[2]) * dz) / len2));
+      const off = Math.hypot(mx - (e[0] + dx * f), mz - (e[2] + dz * f));
+      // 바지선이 여러 척이라 터지는 곳이 가운데에서 조금씩 벗어난다: 길목을 좌우 100m로 넉넉히
+      if (off < half + 100) cap = Math.min(cap, e[1] + (80 - e[1]) * f - 5);
+    }
+    return cap;
+  };
   const added: Building[] = [];
   const lamps: [number, number][] = [];
   for (const zone of zones) {
@@ -593,7 +612,11 @@ function furnish(v: Venue, seed: number, bounds: [number, number, number, number
           // 가장자리로 갈수록 낮게
           const edge = Math.min(1, (x - bx0) / 600, (bx1 - x - w) / 600, (z - bz0) / 600, (bz1 - z - d) / 600);
           const tall = rnd() < (zone.tall ?? 0.06) ? 1.8 : 1;
-          const h = Math.max(6, (zone.min + rnd() * (zone.max - zone.min)) * tall * (0.35 + 0.65 * Math.max(0, edge)));
+          const h = Math.min(sightCap(x, x + w, z, z + d), Math.max(6, (zone.min + rnd() * (zone.max - zone.min)) * tall * (0.35 + 0.65 * Math.max(0, edge))));
+          if (h < 6) {
+            x += w + (6 + rnd() * 14) * gap;
+            continue;
+          }
           added.push({ x0: x, x1: x + w, z, height: Math.round(h), windows: [] });
           // 블록 앞뒤 길가 가로등 (위에서 보면 길이 불빛 줄로 이어진다)
           lamps.push([x + rnd() * w, z - 6], [x + rnd() * w, z + d + 6]);
@@ -713,6 +736,24 @@ export const VENUES: Record<string, Venue> = {
   [SKYSCRAPER.id]: SKYSCRAPER,
   [MOUNTAIN_LAKE.id]: MOUNTAIN_LAKE,
 };
+
+/** 불꽃이 터지는 가운데 (바지선들의 가운데, 없으면 발사 위치 전체의 가운데) [x, z] */
+export function showCenter(v: Venue): [number, number] {
+  const barges = v.launchers.filter((l) => l.kind === 'barge');
+  const ls = barges.length ? barges : v.launchers;
+  if (!ls.length) return [0, 0];
+  return [ls.reduce((a, l) => a + l.pos[0], 0) / ls.length, ls.reduce((a, l) => a + l.pos[2], 0) / ls.length];
+}
+
+/** 두 점 사이 시선이 건물·탑에 가리지 않는가 (20m마다 확인) */
+export function sightClear(v: Venue, a: Vec3, b: Vec3): boolean {
+  const n = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 20));
+  for (let i = 1; i < n; i++) {
+    const k = i / n;
+    if (!eyeClear(v, [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], 0)) return false;
+  }
+  return true;
+}
 
 /**
  * 카메라가 이 자리에 있어도 되는가: 건물·탑 속이거나 벽에서 margin(m)보다 가까우면 false.
