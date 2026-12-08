@@ -90,6 +90,28 @@ test('무대마다 도시를 채운 범위가 있고, 관람석·발사 위치·
       const [near, far] = [v.nearShoreZ, v.farShoreZ];
       assert.ok(v.buildings.every((b) => b.z > far || b.z + 10 < near), `${id}: 물 위 건물`);
     }
-    assert.ok(buildCityMesh(v).count < 250_000, `${id}: 모형이 너무 크다`);
+    // 범위 밖 먼 도시까지 채워도 꼭짓점 32만 개 아래 (먼 블록은 큰 덩어리라 화소 비용도 작다)
+    assert.ok(buildCityMesh(v).count < 320_000, `${id}: 모형이 너무 크다`);
+  }
+});
+
+test('범위 밖에도 먼 도시가 이어지고, 연출 카메라는 건물 속으로 들어가지 않는다', async () => {
+  const { planShots, eyeClear } = await import('../src/index.ts');
+  const v = VENUES.hangang;
+  const [x0, , x1] = v.bounds!;
+  assert.ok(v.buildings.filter((b) => b.x1 < x0 || b.x0 > x1).length > 100);
+  // 63빌딩 바로 안쪽은 막히고, 강 위 하늘은 열려 있다
+  assert.equal(eyeClear(v, [892, 100, -1010]), false);
+  assert.equal(eyeClear(v, [0, 100, 0]), true);
+  const launches = Array.from({ length: 60 }, (_, i) => ({ burstAt: i * 2, size: i % 9 === 0 ? 10 : 3, type: 'peony' })) as never[];
+  const shots = planShots(launches, Object.values(v.seats), 120, 7, [0, 170, 0], (e) => eyeClear(v, e));
+  assert.ok(shots.length > 5);
+  // 움직이는 샷은 길 전체가 건물 밖이다 (막히면 관람석에 가만히 선 샷이 된다)
+  for (const s of shots) {
+    if (s.from.eye === s.to.eye) continue;
+    for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+      const e = s.from.eye.map((a, i) => a + (s.to.eye[i] - a) * k) as [number, number, number];
+      assert.ok(eyeClear(v, e), `${s.kind} ${e}`);
+    }
   }
 });

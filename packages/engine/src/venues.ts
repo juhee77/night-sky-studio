@@ -11,8 +11,15 @@ export interface Building {
   x1: number;
   z: number;
   height: number;
+  /** 남북 깊이 (m). 없으면 폭에 맞춰 12~45m */
+  depth?: number;
   /** 불 켜진 창문 [x, y] */
   windows: [number, number][];
+}
+
+/** 건물의 남북 깊이: 정한 값이 없으면 폭에 맞춰 (가늘고 높은 탑도 너무 얇지 않게) */
+export function buildingDepth(b: Building): number {
+  return b.depth ?? Math.max(12, Math.min(45, (b.x1 - b.x0) * 0.9));
 }
 
 export interface Seat extends Camera {
@@ -542,7 +549,7 @@ function furnish(v: Venue, seed: number, bounds: [number, number, number, number
     return true;
   };
   const depthOf = (w: number) => Math.max(12, Math.min(45, w * 0.9));
-  for (const b of v.buildings) mark(b.x0 - 4, b.x1 + 4, b.z - 4, b.z + depthOf(b.x1 - b.x0) + 4, true);
+  for (const b of v.buildings) mark(b.x0 - 4, b.x1 + 4, b.z - 4, b.z + buildingDepth(b) + 4, true);
   for (const lm of v.landmarks ?? []) {
     if (lm.kind === 'tower') {
       const r = Math.max(...lm.tiers.map((t) => t[2])) + 25;
@@ -638,6 +645,54 @@ furnish(MOUNTAIN_LAKE, 108, [-1900, -1700, 1900, 2400], [
   { rect: [-800, -1700, 800, -620], min: 5, max: 12, gap: 2 },
 ]);
 
+/**
+ * 범위 밖 먼 도시: 카메라는 범위 안에만 있지만, 강을 따라 보면 지평선까지 도시가 이어져 보여야 한다.
+ * 멀리서는 작게 보이니 거리에 따라 큰 덩어리(150~900m)로 채운다 (꼭짓점이 적다).
+ * 물·산줄기·언덕은 비우고, 동서 12km, 남쪽 7km, 북쪽 9km까지.
+ */
+function farFill(v: Venue, seed: number, min: number, max: number): void {
+  const b = v.bounds;
+  if (!b) return;
+  const rnd = mulberry32(seed);
+  const [near, far] = waterSpan(v);
+  const sea = v.farShoreZ === null;
+  const blocked = (x: number, z0: number, z1: number) =>
+    (v.mountains ?? []).some((m) => {
+      const d = m.depth ?? 600;
+      return z1 > m.z - d * 0.6 && z0 < m.z + d * 0.6;
+    }) || (v.hills ?? []).some((h) => ((x - h.x) / h.rx) ** 2 + (((z0 + z1) / 2 - h.z) / h.rz) ** 2 < 1.2);
+  const added: Building[] = [];
+  const X = 12000;
+  const sizeAt = (d: number) => Math.max(150, Math.min(900, d / 14));
+  for (let z = -7000; z < 9000; ) {
+    const rowStep = sizeAt(Math.hypot(z, 2500));
+    const onLand = z + rowStep < near - 150 || (!sea && z > far + 150);
+    if (onLand) {
+      for (let x = -X, step = rowStep; x < X; x += step) {
+        // 옆으로 멀어질수록 덩어리를 키운다 (줄 높이는 그대로)
+        step = Math.max(rowStep, sizeAt(Math.abs(x)));
+        const inside = x + step > b[0] && x < b[2] && z + step > b[1] && z < b[3];
+        if (inside || blocked(x + step / 2, z, z + step)) continue;
+        const w = step * (0.55 + rnd() * 0.3);
+        const d = rowStep * (0.5 + rnd() * 0.3);
+        const h = min + rnd() * (max - min) * (rnd() < 0.12 ? 1.6 : 1);
+        const ox = x + rnd() * (step - w);
+        added.push({ x0: ox, x1: ox + w, z: z + rnd() * (rowStep - d), depth: d, height: Math.round(h), windows: [] });
+      }
+    }
+    z += rowStep;
+  }
+  v.buildings = [...v.buildings, ...added];
+}
+
+farFill(HANGANG, 201, 25, 90);
+farFill(RIVER_CITY, 202, 20, 80);
+farFill(HARBOUR, 203, 15, 60);
+farFill(BEACH, 204, 15, 70);
+farFill(NARROW_RIVER, 205, 10, 35);
+farFill(GRAND_RIVER, 206, 6, 20);
+farFill(SKYSCRAPER, 207, 30, 120);
+
 // 실제 야경 사진에서 본 하늘 밝기: 서울·도쿄 도심은 별이 거의 안 보이고, 나가오카 강가는 덜하고, 산속은 어둡다
 HANGANG.skyglow = 1;
 NARROW_RIVER.skyglow = 1;
@@ -658,6 +713,26 @@ export const VENUES: Record<string, Venue> = {
   [SKYSCRAPER.id]: SKYSCRAPER,
   [MOUNTAIN_LAKE.id]: MOUNTAIN_LAKE,
 };
+
+/**
+ * 카메라가 이 자리에 있어도 되는가: 건물·탑 속이거나 벽에서 margin(m)보다 가까우면 false.
+ * 연출 카메라가 건물 속으로 들어가 창 무늬만 화면 가득 보이지 않게 한다.
+ */
+export function eyeClear(v: Venue, eye: Vec3, margin = 15): boolean {
+  const [x, y, z] = eye;
+  for (const b of v.buildings) {
+    if (y > b.height + margin) continue;
+    const depth = buildingDepth(b);
+    if (x > b.x0 - margin && x < b.x1 + margin && z > b.z - margin && z < b.z + depth + margin) return false;
+  }
+  for (const lm of v.landmarks ?? []) {
+    if (lm.kind !== 'tower') continue;
+    const top = lm.tiers[lm.tiers.length - 1][1];
+    const r = Math.max(...lm.tiers.map((t) => Math.max(t[2], t[3]))) + margin;
+    if (y < top + margin && Math.hypot(x - lm.x, z - lm.z) < r) return false;
+  }
+  return true;
+}
 
 /** 물이 있는 북쪽 범위 [가까운 물가, 먼 물가] (바다면 아주 멀리까지) */
 export function waterSpan(v: Venue): [number, number] {

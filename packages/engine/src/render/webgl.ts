@@ -631,8 +631,19 @@ export class StageRenderer {
     gl.uniform1i(this.u.uBackdrop, 0);
     gl.uniform3f(this.u.uSkyLight, f.skyLight[0], f.skyLight[1], f.skyLight[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.DEPTH_TEST);
     this.drawCity(f);
+    // 건물 깊이가 남아 있으면 불꽃·불빛·연기는 건물 뒤에서 가려진다 (깊이는 쓰지 않고 검사만)
+    try {
+      this.drawParticles(f);
+    } finally {
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+    }
+  }
 
+  private drawParticles(f: FrameInput): void {
+    const gl = this.gl;
     if (f.count === 0) {
       this.drawLights(f);
       this.drawSmoke(f);
@@ -710,7 +721,8 @@ export class StageRenderer {
       gl.disable(gl.BLEND);
     }
     gl.bindVertexArray(null);
-    gl.disable(gl.DEPTH_TEST);
+    // 깊이 검사는 켜 둔 채 쓰기만 끈다: 이어서 그리는 불꽃이 건물 뒤에서 가려지게
+    gl.depthMask(false);
   }
 
   /** 다리 가로등·항공등과 차 불빛: 별처럼 빛으로 더하고 물에도 비친다 */

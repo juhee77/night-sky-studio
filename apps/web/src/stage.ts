@@ -16,6 +16,7 @@ import {
   paintBackdrop,
   writeCityTraffic,
   planShots,
+  eyeClear,
   shotCamera,
   projectPoint,
   soundDelay,
@@ -141,7 +142,8 @@ export class Stage {
       const barges = this.sim.show.launchers.filter((l) => l.kind === 'barge');
       const n = Math.max(1, barges.length);
       const center: Vec3 = [barges.reduce((s, l) => s + l.pos[0], 0) / n, 170, barges.reduce((s, l) => s + l.pos[2], 0) / n];
-      this.shots = planShots(this.sim.launches, Object.values(this.venue.seats), Math.max(this.sim.duration, 10), this.sim.show.seed, center);
+      const venue = this.venue;
+      this.shots = planShots(this.sim.launches, Object.values(venue.seats), Math.max(this.sim.duration, 10), this.sim.show.seed, center, (eye) => eyeClear(venue, eye));
       this.shotsFor = this.sim.launches;
     }
     return shotCamera(this.shots, t) ?? Object.values(this.venue.seats)[0];

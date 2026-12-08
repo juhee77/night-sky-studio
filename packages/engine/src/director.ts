@@ -30,8 +30,12 @@ function intensity(launches: Launch[], duration: number): number[] {
 
 /**
  * seats: 땅 위 관람석들 (평면도 제외). center: 불꽃이 터지는 가운데 (바지선들 가운데 높이 170m쯤).
+ * clear: 카메라가 그 자리에 있어도 되는지 (건물 속이나 벽에 붙은 자리면 false). 길 위 어디라도 막히면
+ * 그 샷은 더 짧게 움직이는 샷으로, 그래도 막히면 관람석에 가만히 선 샷으로 바꾼다.
  */
-export function planShots(launches: Launch[], seats: Seat[], duration: number, seed: number, center: Vec3): Shot[] {
+export function planShots(
+  launches: Launch[], seats: Seat[], duration: number, seed: number, center: Vec3, clear: (eye: Vec3) => boolean = () => true,
+): Shot[] {
   const ground = seats.filter((s) => !s.plan);
   if (!ground.length || duration <= 0) return [];
   const rnd = mulberry32(seed ^ 0x5eed);
@@ -63,9 +67,19 @@ export function planShots(launches: Launch[], seats: Seat[], duration: number, s
     eye[1] = Math.max(s.eye[1], s.eye[1] + 40 * k);
     return { eye, target, fovY: s.fovY };
   };
+  const pathClear = (a: Camera, b: Camera) => [0, 0.25, 0.5, 0.75, 1].every((k) => clear(lerp3(a.eye, b.eye, k)));
+  const add = (shot: Shot, seat: Seat) => {
+    if (!pathClear(shot.from, shot.to)) {
+      const from = toward(seat, 0);
+      const to = toward(seat, shot.kind === 'finale' || shot.kind === 'close' ? 0.2 : 0.12);
+      if (pathClear(from, to)) Object.assign(shot, { from, to });
+      else Object.assign(shot, { from, to: from });
+    }
+    shots.push(shot);
+  };
   while (t < duration) {
     if (t >= finale - 0.5) {
-      shots.push({ start: t, end: duration + 5, kind: 'finale', from: toward(nearest, -0.3), to: toward(nearest, 0.2) });
+      add({ start: t, end: duration + 5, kind: 'finale', from: toward(nearest, -0.3), to: toward(nearest, 0.2) }, nearest);
       break;
     }
     const nextPeak = peaks.find((p) => p - 1 > t + 2);
@@ -76,16 +90,16 @@ export function planShots(launches: Launch[], seats: Seat[], duration: number, s
     const seat = pickSeat();
     const atPeak = peaks.some((p) => Math.abs(p - 1 - t) < 0.01);
     if (atPeak) {
-      shots.push({ start: t, end: t + len, kind: 'close', from: toward(seat, 0.15), to: toward(seat, 0.45) });
+      add({ start: t, end: t + len, kind: 'close', from: toward(seat, 0.15), to: toward(seat, 0.45) }, seat);
     } else if (rnd() < 0.5) {
-      shots.push({ start: t, end: t + len, kind: 'push', from: toward(seat, 0), to: toward(seat, 0.12) });
+      add({ start: t, end: t + len, kind: 'push', from: toward(seat, 0), to: toward(seat, 0.12) }, seat);
     } else {
       // 옆으로 흐르기: 관람석 둘레를 조금 돈다
       const side = (rnd() < 0.5 ? -1 : 1) * 60;
       const from = toward(seat, 0.04);
       const to = { ...from, eye: [from.eye[0] + side, from.eye[1], from.eye[2]] as Vec3 };
       from.eye = [from.eye[0] - side, from.eye[1], from.eye[2]];
-      shots.push({ start: t, end: t + len, kind: 'drift', from, to });
+      add({ start: t, end: t + len, kind: 'drift', from, to }, seat);
     }
     t += len;
   }
