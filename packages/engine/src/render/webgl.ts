@@ -697,7 +697,8 @@ export class StageRenderer {
     gl.uniform1f(this.cu.uFog, f.fog ?? 0);
     gl.uniform3f(this.cu.uSkyLight, f.skyLight[0], f.skyLight[1], f.skyLight[2]);
     gl.uniform1f(this.cu.uWindows, f.windows ?? 0.35);
-    if (f.reflection) {
+    // 그래픽 카드 없는 기기는 건물의 물 반사와 길바닥 빛 웅덩이를 뺀다 (도시를 두 번 그리는 셈이라 가장 무겁다)
+    if (f.reflection && !this.software) {
       // 비친 모습은 물빛과 반쯤 섞여 건물 그림자가 검은 상자처럼 박히지 않는다
       gl.uniform1f(this.cu.uMirror, -1);
       gl.uniform1f(this.cu.uFade, 0.5);
@@ -711,7 +712,7 @@ export class StageRenderer {
     gl.uniform1f(this.cu.uMirror, 1);
     gl.uniform1f(this.cu.uFade, 1);
     gl.drawArrays(gl.TRIANGLES, 0, this.poolStart);
-    if (this.cityCount > this.poolStart) {
+    if (this.cityCount > this.poolStart && !this.software) {
       // 길바닥 빛 웅덩이: 건물에 가려지되(깊이 검사) 서로 겹치면 더해진다
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);

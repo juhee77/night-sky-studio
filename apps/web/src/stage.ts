@@ -288,7 +288,9 @@ export class Stage {
   layout(): void {
     // 터치 기기(휴대폰·태블릿)는 화소를 1.5배까지만: 빛나는 점이라 티가 거의 안 나고 그래픽 부담은 크게 준다.
     const maxDpr = matchMedia('(pointer: coarse)').matches ? 1.5 : 2;
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr) * (this.sim.density < 0.5 ? 0.75 : 1);
+    // 그래픽 카드 없이 CPU로 그리는 기기는 화소를 반으로 (도시 모형을 그리느라 화면이 굳지 않게)
+    const soft = this.renderer?.software ? 0.5 : 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr) * (this.sim.density < 0.5 ? 0.75 : 1) * soft;
     const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
     const cam = this.seat;
