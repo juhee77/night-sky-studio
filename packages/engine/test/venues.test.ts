@@ -103,7 +103,7 @@ test('범위 밖에도 먼 도시가 이어지고, 연출 카메라는 건물 �
   // 63빌딩 바로 안쪽은 막히고, 강 위 하늘은 열려 있다
   assert.equal(eyeClear(v, [892, 100, -1010]), false);
   assert.equal(eyeClear(v, [0, 100, 0]), true);
-  const launches = Array.from({ length: 60 }, (_, i) => ({ burstAt: i * 2, size: i % 9 === 0 ? 10 : 3, type: 'peony' })) as never[];
+  const launches = Array.from({ length: 60 }, (_, i) => ({ burstAt: i * 2, size: i % 9 === 0 ? 10 : 3, type: 'peony', origin: [0, 0, 0], angle: 0 })) as never[];
   const center: [number, number, number] = [0, 170, 0];
   const clear = (e: [number, number, number]) => eyeClear(v, e) && sightClear(v, e, center);
   const seatEyes = Object.values(v.seats).map((st) => st.eye);
