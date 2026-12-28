@@ -86,7 +86,7 @@ export interface ShellSpec {
   /** 별 하나의 빛 크기(m) */
   starSize: number;
   tail: Tail;
-  /** 끝으로 갈수록 주황빛으로 식는가 */
+  /** 숯이 많은 별이라 끝으로 갈수록 주황빛 숯불로 식는가. 나머지는 제 색으로 꺼진다. */
   ember: boolean;
   /** 사라지기 전에 반짝이는가 */
   glitter: boolean;
@@ -103,7 +103,7 @@ export interface ShellSpec {
 export const SHELLS: Record<ShellType, ShellSpec> = {
   chrysanthemum: {
     label: '국화', pattern: 'sphere', starsAt5: 110, starLife: 2.1, starMm: 15, spreadScale: 1,
-    starSize: 5, tail: 'spark', ember: true, glitter: true, split: false,
+    starSize: 5, tail: 'spark', ember: false, glitter: true, split: false,
   },
   peony: {
     label: '모란', pattern: 'sphere', starsAt5: 140, starLife: 1.8, starMm: 15, spreadScale: 0.95,
@@ -115,7 +115,7 @@ export const SHELLS: Record<ShellType, ShellSpec> = {
   },
   palm: {
     label: '야자', pattern: 'palm', starsAt5: 10, starLife: 2.6, starMm: 30, starDensity: 1000, spreadScale: 0.85,
-    starSize: 7, tail: 'palm', ember: true, glitter: false, split: false,
+    starSize: 7, tail: 'palm', ember: false, glitter: false, split: false,
   },
   ring: {
     label: '링', pattern: 'ring', starsAt5: 64, starLife: 1.6, starMm: 15, spreadScale: 0.9,
@@ -161,7 +161,7 @@ export const SHELLS: Record<ShellType, ShellSpec> = {
   // 낙엽: 실제로는 얇은 판에 약제를 입힌 것이라 작게 터져 천천히 팔랑이며 떨어진다.
   leaves: {
     label: '낙엽', pattern: 'sphere', starsAt5: 60, starLife: 4.0, starMm: 6, starDensity: 400, spreadScale: 0.25,
-    starSize: 4.5, tail: 'none', ember: true, glitter: false, split: false, effect: 'leaf',
+    starSize: 4.5, tail: 'none', ember: false, glitter: false, split: false, effect: 'leaf',
   },
   salute: {
     label: '살루트', pattern: 'sphere', starsAt5: 30, starLife: 0.25, starMm: 5, spreadScale: 0.35,
@@ -174,7 +174,7 @@ export const SHELLS: Record<ShellType, ShellSpec> = {
   // 케이크 한 발. 높이와 지름은 크기표 대신 shellSize()에서 정한다.
   cake: {
     label: '케이크', pattern: 'sphere', starsAt5: 22, starLife: 1.1, starMm: 10, spreadScale: 1,
-    starSize: 4, tail: 'spark', ember: true, glitter: false, split: false,
+    starSize: 4, tail: 'spark', ember: false, glitter: false, split: false,
   },
 };
 

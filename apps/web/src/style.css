@@ -65,16 +65,30 @@ label, .label { color: var(--muted); font-size: 13px; }
 /* ── 위 막대 ── */
 .topbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 18px;
+  flex-direction: column;
+  gap: 8px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--night);
+  min-width: 0;
 }
+.bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-width: 0; }
+/* 첫 줄: 작업 공간으로 가는 큰 버튼. 둘째 줄의 도구 버튼과 달라 보이게 한다 */
+.places { display: flex; gap: 6px; }
+.places button { padding: 6px 14px; font-weight: 700; font-size: 15px; border-color: rgba(251, 146, 60, 0.45); background: rgba(251, 146, 60, 0.1); }
+.places button:hover { background: rgba(251, 146, 60, 0.22); }
+.places button.sealed { color: var(--muted); border-color: var(--line); background: transparent; font-weight: 400; }
+.places button.sealed::after { content: ' 🔒'; font-size: 11px; }
+.nav-end { margin-left: auto; }
+.nav-end button { background: transparent; }
+/* 「더 보기」: 누른 버튼 아래에 뜨는 목록 (자리는 main.ts가 정한다) */
+.more-menu { position: fixed; inset: auto; margin: 0; width: 280px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--night-2); color: var(--ink); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+.more-menu button { display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: 8px 10px; border-color: transparent; background: transparent; }
+.more-menu button:hover, .more-menu button:focus-visible { background: var(--night-3); }
+.more-menu span { color: var(--muted); font-size: 12px; }
 .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.show-name { flex: 1 1 260px; }
-.show-name input { flex: 1 1 140px; min-width: 0; font-weight: 700; }
+.show-name { flex: 1 1 170px; }
+.show-name input { flex: 1 1 100px; min-width: 0; font-weight: 700; }
 .save-state { color: var(--muted); font-size: 12px; white-space: nowrap; }
 #play { width: 44px; }
 #clock { font: 500 13px/1 var(--mono); font-variant-numeric: tabular-nums; min-width: 150px; }
@@ -189,7 +203,7 @@ dialog::backdrop { background: rgba(5, 6, 15, 0.6); }
 
 .toast {
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 60px);
+  top: calc(env(safe-area-inset-top, 0px) + 148px); /* 위 막대의 버튼을 가리지 않게 */
   left: 50%;
   transform: translateX(-50%);
   margin: 0;
@@ -447,7 +461,8 @@ body.watching #stage { cursor: default; }
 
 /* ── 좁은 화면: 설정 칸을 무대 아래로 ── */
 @media (max-width: 820px) {
-  .topbar { gap: 6px 10px; padding: 6px 12px; }
+  .topbar { gap: 6px; padding: 6px 12px; }
+  .bar-row { gap: 6px 10px; }
   .tempo input { width: 64px; }
   .workspace { grid-template-columns: 1fr; grid-template-rows: minmax(200px, 1fr) auto; }
   .panel { border-left: none; border-top: 1px solid var(--line); max-height: 30vh; padding: 10px 12px; }
@@ -480,7 +495,7 @@ body.watching #stage { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .goal-btn { animation: none; } }
 
 /* 간단 화면: 무대를 크게 두고 시간표·설정 칸·박자·보기 설정은 「편집하기」를 눌러야 보인다 */
-body.simple .panel, body.simple .timeline-wrap, body.simple .tempo, body.simple #tempo-toggle, body.simple .view { display: none !important; }
+body.simple .panel, body.simple .timeline-wrap, body.simple .tools-row, body.simple #tempo-toggle { display: none !important; }
 body.simple .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 #edit-btn[aria-pressed='false'] { border-color: var(--accent); color: var(--accent); }
 
@@ -529,7 +544,7 @@ body.watching .intro-card { display: none; }
 /* 손가락으로 누르기 좋게: 터치 기기에서는 버튼·입력 칸을 44px 높이로 */
 @media (pointer: coarse) {
   button, select, input[type='number'], input:not([type]), .file-btn { min-height: 44px; }
-  .topbar { gap: 6px 8px; }
+  .bar-row { gap: 6px 8px; }
 }
 
 /* 좁은 화면: 설정 칸 제목을 눌러 접고 편다 */
@@ -541,14 +556,23 @@ body.watching .intro-card { display: none; }
   .panel.folded .panel-body { display: none; }
 }
 
-/* 휴대폰 세로: 위 막대는 한 줄로 옆으로 넘기고, 설정 칸은 처음에 접어 둔다 (무대와 시간표를 넓게) */
+/* 휴대폰 세로: 첫 줄(작업 공간)은 한눈에 보이고, 쇼와 편집 줄은 옆으로 넘긴다. 설정 칸은 처음에 접어 둔다 (무대와 시간표를 넓게) */
 @media (max-width: 600px) {
   /* body는 격자라, 한 줄 막대가 화면보다 넓어도 칸이 따라 넓어지지 않게 min-width: 0 */
   body { grid-template-columns: minmax(0, 1fr); }
   /* position: relative — 안에 숨긴 파일 칸(position: absolute)이 막대 밖으로 나가 화면을 넓히지 않게 */
-  .topbar { position: relative; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
-  .topbar::-webkit-scrollbar { display: none; }
-  .topbar .group, .show-name, .music { flex: none; flex-wrap: nowrap; }
+  .show-row, .tools-row { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+  .show-row::-webkit-scrollbar, .tools-row::-webkit-scrollbar { display: none; }
+  .bar-row .group, .show-name, .music { flex: none; flex-wrap: nowrap; }
+  /* 재생과 자동 연출·감상이 먼저 보이고, 음악과 제목은 뒤에 */
+  .show-row .music { order: 1; }
+  .show-row .show-name { order: 2; }
+  .nav-row { gap: 6px; }
+  .places, .nav-end { gap: 4px; }
+  .places button { padding: 4px 8px; font-size: 14px; }
+  .places button span { display: none; }
+  .nav-end button { padding: 4px 6px; border-color: transparent; font-size: 13px; }
+  .goal-btn { order: 1; flex: 1 1 100%; white-space: normal; }
   .show-name input { flex: none; width: 150px; }
   .panel { min-height: 46px; flex: none; }
   .timeline-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

@@ -26,7 +26,7 @@ export const STEP = 1 / 120;
 
 export const FLAG_SPARK_TAIL = 1; // 국화: 지나간 자리에 불티를 남긴다
 export const FLAG_WILLOW_TAIL = 2; // 버들: 길게 늘어지는 금빛 꼬리
-export const FLAG_EMBER = 4; // 끝으로 갈수록 주황빛으로 식는다
+export const FLAG_EMBER = 4; // 숯이 많은 별(버들·브로케이드·카무로): 끝으로 갈수록 주황빛 숯불로 식는다
 export const FLAG_GLITTER = 8; // 사라지기 전에 반짝인다
 export const FLAG_FLASH = 16; // 터지는 순간의 섬광
 export const FLAG_SPARK = 32; // 꼬리에서 떨어져 나온 불티
@@ -60,6 +60,8 @@ const MAX_CHECKPOINTS = 48;
 
 const SPARK_RGB = [1.0, 0.62, 0.26] as const;
 const EMBER_RGB = [1.0, 0.32, 0.08] as const;
+/** 국화 꼬리 불티에 별의 색이 섞이는 비율 */
+const TAIL_TINT = 0.7;
 const HEAD_RGB = [1.0, 0.85, 0.6] as const;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
@@ -527,7 +529,7 @@ export class Simulation {
             pool.spawn(
               s.pos[0], s.pos[1], s.pos[2],
               Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp, Math.sin(a) * Math.cos(e) * sp,
-              0.7 + rand01(ks, 2) * 0.2, rgb[0], rgb[1], rgb[2], 3.4, FLOWER_K, FLAG_EMBER, ks,
+              0.7 + rand01(ks, 2) * 0.2, rgb[0], rgb[1], rgb[2], 3.4, FLOWER_K, 0, ks,
             );
           } else {
             // 곁줄기: 위로 비스듬히 뻗으며 불티 꼬리를 남긴다.
@@ -855,7 +857,7 @@ export class Simulation {
           p.vx[i] * 0.2 + Math.cos(a) * Math.cos(e) * sp, p.vy[i] * 0.2 + Math.sin(e) * sp, p.vz[i] * 0.2 + Math.sin(a) * Math.cos(e) * sp,
           0.7 + rand01(s, 3) * 0.3,
           p.r[i], p.g[i], p.b[i],
-          3.2, SPLIT_K * 2, FLAG_EMBER, s,
+          3.2, SPLIT_K * 2, 0, s,
         );
       }
       return;
@@ -897,7 +899,7 @@ export class Simulation {
         vz * 0.3 + (az * c + bz * sn) * speed,
         1.0 + rand01(s, 1) * 0.2,
         p.r[i], p.g[i], p.b[i],
-        4, SPLIT_K, FLAG_SPARK_TAIL | FLAG_EMBER, s,
+        4, SPLIT_K, FLAG_SPARK_TAIL, s,
       );
     }
   }
@@ -1003,7 +1005,10 @@ export class Simulation {
             p.px[i], p.py[i], p.pz[i],
             vx * 0.15 + (rand01(s, 1) - 0.5) * 3, vy * 0.15 + (rand01(s, 2) - 0.5) * 3, vz * 0.15 + (rand01(s, 3) - 0.5) * 3,
             (0.3 + rand01(s, 4) * 0.4) * tail,
-            SPARK_RGB[0] * 0.9, SPARK_RGB[1] * 0.9, SPARK_RGB[2] * 0.9,
+            // 꼬리 불티에는 별의 색이 돈다 (금색 별은 그대로 금빛)
+            (p.r[i] * TAIL_TINT + SPARK_RGB[0] * (1 - TAIL_TINT)) * 0.9,
+            (p.g[i] * TAIL_TINT + SPARK_RGB[1] * (1 - TAIL_TINT)) * 0.9,
+            (p.b[i] * TAIL_TINT + SPARK_RGB[2] * (1 - TAIL_TINT)) * 0.9,
             1.7, SPARK_K, FLAG_SPARK, s,
           );
         }
@@ -1085,16 +1090,17 @@ export class Simulation {
         const fadeOut = u < 0.7 ? 1 : (1 - u) / 0.3;
         a = fadeIn * fadeOut;
         // 실제 별처럼 타기: 터지는 순간은 하얗게 뜨겁고 밝다가 곧 제 색으로,
-        // 꺼질 무렵엔 식으며 주황빛으로 바래고 깜빡이며 꺼진다. 별마다 밝기도 조금씩 다르다.
+        // 꺼질 무렵엔 제 색이 짙어지고 깜빡이며 꺼진다 (파랑은 짙은 파랑, 금색은 호박색). 별마다 밝기도 조금씩 다르다.
         const hot = Math.exp(-Math.max(0, age) / 0.06) * 0.6;
         r += (1 - r) * hot;
         g += (0.96 - g) * hot;
         b += (0.88 - b) * hot;
         a *= (1 + hot * 0.4) * (0.8 + 0.4 * rand01(p.seed[i], 11, 3));
-        const cool = smoothstep(0.72, 1, u) * 0.45;
-        r += (EMBER_RGB[0] - r) * cool;
-        g += (EMBER_RGB[1] - g) * cool;
-        b += (EMBER_RGB[2] - b) * cool;
+        const cool = smoothstep(0.72, 1, u) * 0.6;
+        const top = Math.max(r, g, b, 1e-3);
+        r += ((r * r) / top - r) * cool;
+        g += ((g * g) / top - g) * cool;
+        b += ((b * b) / top - b) * cool;
         // 꺼지기 직전 잔잔히 일렁인다 (번쩍이지 않게 낮은 빠르기로 어둡게만)
         if (u > 0.85) a *= 0.7 + 0.3 * rand01(p.seed[i], Math.floor(age * 12), 4);
         if (f & FLAG_EMBER) {
@@ -1166,9 +1172,11 @@ export class Simulation {
         tb[t++] = p.py[i] - 4.9 * fall * fall - 2;
         tb[t++] = p.pz[i];
         tb[t++] = p.size[i] * 0.45;
-        tb[t++] = EMBER_RGB[0];
-        tb[t++] = EMBER_RGB[1] * 1.6;
-        tb[t++] = EMBER_RGB[2];
+        // 잔불도 별의 색이다 (숯이 많은 별만 주황 숯불)
+        const coal = (f & FLAG_EMBER) !== 0;
+        tb[t++] = coal ? EMBER_RGB[0] : r;
+        tb[t++] = coal ? EMBER_RGB[1] * 1.6 : g;
+        tb[t++] = coal ? EMBER_RGB[2] : b;
         tb[t++] = a * 0.35 * (rand01(p.seed[i], Math.floor(age * 18), 6) > 0.4 ? 1 : 0.2);
         trails--;
       }

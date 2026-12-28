@@ -17,61 +17,79 @@
   </head>
   <body>
     <header class="topbar">
-      <div class="group show-name">
-        <button type="button" id="shows-btn">내 쇼</button>
-        <button type="button" id="help-btn" title="시작 안내와 용어 사전">도움말</button>
+      <!-- 첫 줄: 어디로 갈지. 아직 안 열린 곳도 자물쇠로 보인다 (progress.ts) -->
+      <div class="bar-row nav-row">
+        <nav class="places" aria-label="작업 공간">
+          <button type="button" id="workshop-btn" title="색과 모양을 골라 내 불꽃을 만듭니다"><span aria-hidden="true">🎆</span> 공작소</button>
+          <button type="button" id="site-btn" title="위에서 내려다보며 바지선·다리·지상 틀 자리를 정합니다"><span aria-hidden="true">🗺️</span> 발사장</button>
+          <button type="button" id="office-btn" title="손님의 의뢰를 받아 쇼를 납품합니다"><span aria-hidden="true">📋</span> 의뢰소</button>
+          <button type="button" id="gallery-btn" title="다른 사람이 올린 쇼를 봅니다" hidden><span aria-hidden="true">🎬</span> 상영관</button>
+        </nav>
         <button type="button" id="goal-btn" class="goal-btn" title="지금 할 일. 누르면 그 버튼을 열어 줍니다" hidden></button>
-        <button type="button" id="office-btn">의뢰소</button>
-        <button type="button" id="workshop-btn">공작소</button>
-        <button type="button" id="gallery-btn" hidden>상영관</button>
-        <button type="button" id="account-btn" hidden>계정</button>
-        <button type="button" id="site-btn" title="위에서 내려다보며 바지선·다리·지상 틀 자리를 정합니다">발사장</button>
-        <input id="title" aria-label="쇼 제목" maxlength="60" />
-        <span id="save-state" class="save-state" role="status">저장됨</span>
-        <button type="button" id="auto-btn" title="곡의 박자와 세기를 보고 불꽃을 놓아 줍니다">자동 연출</button>
-        <button type="button" id="fire-btn" title="음악에 맞춰 키(1~3, Space)나 무대를 눌러 직접 쏩니다">직접 쏘기</button>
-        <button type="button" id="compare-btn" title="같은 쇼를 두 자리에서 나란히 봅니다">나란히</button>
-        <button type="button" id="watch" title="무대만 화면 가득 띄워 처음부터 봅니다">감상</button>
-        <button type="button" id="photo-btn" title="셔터를 몇 초 열어 둔 장노출 사진을 찍습니다">사진</button>
-        <button type="button" id="video-btn" title="쇼를 소리까지 담은 영상 파일(MP4)로 만듭니다">영상</button>
-        <button type="button" id="share-btn" class="primary">공유</button>
-        <button type="button" id="newyear-btn" title="받는 사람과 인사를 넣으면 새해 불꽃쇼를 만들어 링크로 보냅니다" hidden>새해 불꽃 보내기</button>
+        <div class="group nav-end">
+          <button type="button" id="shows-btn">내 쇼</button>
+          <button type="button" id="account-btn" hidden>계정</button>
+          <button type="button" id="help-btn" title="시작 안내와 용어 사전">도움말</button>
+        </div>
       </div>
 
-      <div class="group transport">
-        <button type="button" id="play" class="primary" aria-label="재생">▶</button>
-        <output id="clock" aria-label="재생 위치">0:00.00</output>
-        <button type="button" id="tempo-toggle" aria-expanded="false" aria-controls="tempo">박자</button>
-        <button type="button" id="edit-btn" aria-pressed="true" title="시간표와 설정 칸을 펼치거나 접습니다">간단히</button>
+      <!-- 둘째 줄: 지금 열린 쇼 -->
+      <div class="bar-row show-row">
+        <div class="group show-name">
+          <input id="title" aria-label="쇼 제목" maxlength="60" />
+          <span id="save-state" class="save-state" role="status">저장됨</span>
+        </div>
+        <div class="group transport">
+          <button type="button" id="play" class="primary" aria-label="재생">▶</button>
+          <output id="clock" aria-label="재생 위치">0:00.00</output>
+          <button type="button" id="tempo-toggle" aria-expanded="false" aria-controls="tempo">박자</button>
+          <button type="button" id="edit-btn" aria-pressed="true" title="시간표와 설정 칸을 펼치거나 접습니다">간단히</button>
+        </div>
+        <div class="group music">
+          <label for="music">음악</label>
+          <select id="music"></select>
+          <!-- 휴대폰은 코드로 대신 누른 파일 창을 막기도 해서, 사용자가 직접 누르는 라벨로 연다. -->
+          <label class="file-btn" for="music-file">내 음악 파일</label>
+          <input type="file" id="music-file" class="visually-hidden" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" />
+        </div>
+        <div class="group make">
+          <button type="button" id="auto-btn" title="곡의 박자와 세기를 보고 불꽃을 놓아 줍니다">자동 연출</button>
+          <button type="button" id="watch" title="무대만 화면 가득 띄워 처음부터 봅니다">감상</button>
+          <button type="button" id="more-btn" popovertarget="more-menu">더 보기 ▾</button>
+          <button type="button" id="share-btn" class="primary">공유</button>
+          <button type="button" id="newyear-btn" title="받는 사람과 인사를 넣으면 새해 불꽃쇼를 만들어 링크로 보냅니다" hidden>새해 불꽃 보내기</button>
+        </div>
       </div>
 
-      <div class="group music">
-        <label for="music">음악</label>
-        <select id="music"></select>
-        <!-- 휴대폰은 코드로 대신 누른 파일 창을 막기도 해서, 사용자가 직접 누르는 라벨로 연다. -->
-        <label class="file-btn" for="music-file">내 음악 파일</label>
-        <input type="file" id="music-file" class="visually-hidden" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" />
+      <!-- 셋째 줄: 편집 화면에서만 -->
+      <div class="bar-row tools-row">
+        <div class="group tempo" id="tempo">
+          <label for="bpm">BPM</label>
+          <input id="bpm" type="number" min="40" max="240" step="0.1" />
+          <label for="meter" title="한 마디에 박이 몇 개인지. 왈츠는 3/4입니다.">박자표</label>
+          <select id="meter" title="한 마디에 박이 몇 개인지. 왈츠는 3/4입니다.">
+            <option value="4">4/4</option>
+            <option value="3">3/4</option>
+          </select>
+          <label for="offset" title="곡이 시작하고 첫 번째 박이 오는 시각(초)입니다. 시간표의 박 눈금이 여기서 시작합니다.">첫 박(초)</label>
+          <input id="offset" type="number" min="0" step="0.01" title="곡이 시작하고 첫 번째 박이 오는 시각(초)입니다. 시간표의 박 눈금이 여기서 시작합니다." />
+          <button type="button" id="tap" title="재생하면서 박자에 맞춰 누르세요 (T 키)">박자 두드리기</button>
+          <button type="button" id="detect" title="음악에서 박자를 자동으로 찾습니다">자동 찾기</button>
+        </div>
+
+        <div class="group view">
+          <button type="button" id="stage-btn">무대 설정</button>
+          <label for="seat">관람석</label>
+          <select id="seat"></select>
+          <button type="button" id="sound" aria-pressed="true">효과음 켜짐</button>
+        </div>
       </div>
 
-      <div class="group tempo" id="tempo">
-        <label for="bpm">BPM</label>
-        <input id="bpm" type="number" min="40" max="240" step="0.1" />
-        <label for="meter" title="한 마디에 박이 몇 개인지. 왈츠는 3/4입니다.">박자표</label>
-        <select id="meter" title="한 마디에 박이 몇 개인지. 왈츠는 3/4입니다.">
-          <option value="4">4/4</option>
-          <option value="3">3/4</option>
-        </select>
-        <label for="offset" title="곡이 시작하고 첫 번째 박이 오는 시각(초)입니다. 시간표의 박 눈금이 여기서 시작합니다.">첫 박(초)</label>
-        <input id="offset" type="number" min="0" step="0.01" title="곡이 시작하고 첫 번째 박이 오는 시각(초)입니다. 시간표의 박 눈금이 여기서 시작합니다." />
-        <button type="button" id="tap" title="재생하면서 박자에 맞춰 누르세요 (T 키)">박자 두드리기</button>
-        <button type="button" id="detect" title="음악에서 박자를 자동으로 찾습니다">자동 찾기</button>
-      </div>
-
-      <div class="group view">
-        <button type="button" id="stage-btn">무대 설정</button>
-        <label for="seat">관람석</label>
-        <select id="seat"></select>
-        <button type="button" id="sound" aria-pressed="true">효과음 켜짐</button>
+      <div id="more-menu" class="more-menu" popover aria-label="더 보기">
+        <button type="button" id="fire-btn"><b>직접 쏘기</b><span>음악에 맞춰 키나 무대를 눌러 쏩니다</span></button>
+        <button type="button" id="compare-btn"><b>나란히</b><span>같은 쇼를 두 자리에서 봅니다</span></button>
+        <button type="button" id="photo-btn"><b>사진</b><span>셔터를 몇 초 열어 둔 장노출 사진</span></button>
+        <button type="button" id="video-btn"><b>영상</b><span>소리까지 담은 영상 파일(MP4)</span></button>
       </div>
     </header>
 

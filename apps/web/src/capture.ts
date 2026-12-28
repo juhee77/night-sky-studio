@@ -29,7 +29,7 @@ import {
   type Venue,
 } from '@nss/engine';
 import { fmtTime } from './format.ts';
-import { Sfx, scheduleSounds } from './sfx.ts';
+import { MUSIC_LEVEL, Sfx, masterOut, scheduleSounds } from './sfx.ts';
 
 export interface CaptureFrame {
   show: Show;
@@ -151,15 +151,16 @@ async function mixAudio(o: VideoOptions, launches: Launch[]): Promise<AudioBuffe
   const rate = 48000;
   const len = o.to - o.from;
   const ctx = new OfflineAudioContext(2, Math.ceil(len * rate), rate);
+  const out = masterOut(ctx);
   if (o.music && o.from < o.music.duration) {
     const src = ctx.createBufferSource();
     src.buffer = o.music;
     const g = ctx.createGain();
-    g.gain.value = 0.8;
-    src.connect(g).connect(ctx.destination);
+    g.gain.value = MUSIC_LEVEL;
+    src.connect(g).connect(out);
     src.start(0, o.from);
   }
-  const sfx = new Sfx(ctx, ctx.destination);
+  const sfx = new Sfx(ctx, out);
   scheduleSounds(sfx, launches, o.from, o.to, (t) => t - o.from, { delayFor: o.delayFor, crowd: o.crowd, fanCount: o.fanCount });
   return ctx.startRendering();
 }
