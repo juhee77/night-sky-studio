@@ -8,6 +8,27 @@ export interface Scheduled {
   end: number;
 }
 
+/** 음악 크기. 폭발음이 음악에 묻히지 않게 한다 (재생과 영상 만들기가 같이 쓴다). */
+export const MUSIC_LEVEL = 0.7;
+
+/** 폭발 잡음은 낮은 소리만 남기고 거르느라 작아지므로 그만큼 키운다 */
+const BOOM_GAIN = 2.6;
+
+/** 마지막 출력: 음악과 폭발음이 겹쳐 커져도 깨지지 않게 꼭대기만 눌러 준다 */
+export function masterOut(ctx: BaseAudioContext): AudioNode {
+  const limit = ctx.createDynamicsCompressor();
+  limit.threshold.value = -4;
+  limit.knee.value = 3;
+  limit.ratio.value = 20;
+  limit.attack.value = 0.002;
+  limit.release.value = 0.12;
+  // 압축기는 문턱값에 맞춰 스스로 소리를 키우므로, 그만큼 도로 낮춘다.
+  const trim = ctx.createGain();
+  trim.gain.value = 0.8;
+  limit.connect(trim).connect(ctx.destination);
+  return limit;
+}
+
 export class Sfx {
   readonly ctx: BaseAudioContext;
   private out: GainNode;
@@ -44,12 +65,26 @@ export class Sfx {
     f.frequency.setValueAtTime(2200 - big * 1400, when);
     f.frequency.exponentialRampToValueAtTime(90, when + 0.5 + big * 0.6);
     const g = ctx.createGain();
-    const peak = Math.min(1, (0.35 + big * 0.5) * (1 + 0.15 * (count - 1)) * scale);
+    const level = (0.35 + big * 0.5) * (1 + 0.15 * (count - 1)) * scale;
+    const peak = Math.min(2.6, level * BOOM_GAIN);
     const tail = 0.8 + big * 1.2;
     g.gain.setValueAtTime(0.0001, when);
     g.gain.exponentialRampToValueAtTime(peak, when + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, when + tail);
     src.connect(f).connect(g).connect(this.out);
+    // 가슴에 울리는 낮은 소리: 큰 알일수록 낮고 길다
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(130 - big * 50, when);
+    o.frequency.exponentialRampToValueAtTime(38, when + 0.35);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, when);
+    og.gain.exponentialRampToValueAtTime(Math.min(0.65, level * 0.7), when + 0.01);
+    og.gain.exponentialRampToValueAtTime(0.0001, when + 0.35 + big * 0.4);
+    o.connect(og).connect(this.out);
+    o.start(when);
+    o.stop(when + 0.4 + big * 0.4);
+    // 일시정지로 폭발음을 멈추면 낮은 울림도 같이 멈춘다
+    src.addEventListener('ended', () => o.stop());
     src.start(when, (when * 7.3) % 1);
     src.stop(when + tail + 0.05);
     return { node: src, end: when + tail };

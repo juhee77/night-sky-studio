@@ -70,6 +70,9 @@ test('휴대폰 크기: 간단 화면에서 편집으로, 화면이 옆으로 �
   await page.goto('/');
   await page.locator('#intro-skip').click({ timeout: 15_000 });
   await expect(page.locator('#timeline')).toBeHidden();
+  // 공작소는 옆으로 넘기지 않아도 화면 안에 보인다
+  await expect(page.locator('#workshop-btn')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#help-btn')).toBeInViewport({ ratio: 1 });
   await page.locator('#edit-btn').click();
   await expect(page.locator('#timeline')).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -133,6 +136,7 @@ test('성적표: 등급과 순간이 보이고, 순간을 누르면 그 시각�
 
 test('직접 쏘기: 누르면 상승 시간 뒤에 터지는 불꽃이 기록되고, 끝내면 시간표로 저장한다', async ({ page }) => {
   await openAll(page);
+  await page.locator('#more-btn').click();
   await page.locator('#fire-btn').click();
   await expect(page.locator('.fire-hud')).toBeVisible();
   await page.waitForTimeout(500);

@@ -1,4 +1,5 @@
-// 처음 시작을 쉽게: 처음에는 꼭 필요한 버튼만 보이고, 할 일을 하나씩 해낼 때마다 다음 기능이 열린다.
+// 처음 시작을 쉽게: 할 일을 하나씩 해낼 때마다 다음 기능이 열린다. 공작소는 처음부터 열려 있고,
+// 아직 안 열린 의뢰소·발사장은 자물쇠로 보인다 (숨기면 있는 줄도 모른다). 누르면 여는 방법을 알려 준다.
 // 위 막대의 「다음: …」 버튼이 지금 할 일을 알려 준다. 이 기기의 브라우저에만 저장한다
 // (서버판이면 단계에 처음 도달할 때 단계 이름만 이름 없이 알려, 어디서 막히는지 센다: remote.reportStep).
 
@@ -9,7 +10,7 @@ const KEY = 'nss:progress';
 export type Goal = 'auto' | 'watch' | 'shell-saved' | 'delivered' | 'build-saved';
 
 /** 열리는 기능 (화면에서는 이 이름이 붙은 요소를 숨기거나 보인다) */
-export type Feature = 'capture' | 'workshop' | 'office' | 'site' | 'build' | 'bench' | 'live';
+export type Feature = 'capture' | 'office' | 'site' | 'build' | 'bench' | 'live';
 
 interface Step {
   goal: Goal;
@@ -21,20 +22,18 @@ interface Step {
 }
 
 export const STEPS: Step[] = [
-  { goal: 'auto', todo: '「자동 연출」로 첫 쇼 만들기', opens: ['capture'], opened: '사진 · 영상 · 나란히 · 직접 쏘기. 쇼를 사진이나 영상으로 남기고, 두 자리에서 나란히 보고, 음악에 맞춰 직접 쏴 볼 수 있습니다.' },
-  { goal: 'watch', todo: '「감상」으로 내 쇼 보기', opens: ['workshop'], opened: '공작소. 색과 모양을 골라 내 불꽃을 만들어 보세요.' },
-  { goal: 'shell-saved', todo: '공작소에서 내 불꽃을 만들어 서랍에 저장하기', opens: ['office'], opened: '의뢰소. 손님의 의뢰를 받아 쇼를 납품하고 돈과 평판을 모읍니다.' },
-  { goal: 'delivered', todo: '의뢰소에서 의뢰 하나 납품하기', opens: ['site', 'build'], opened: '발사장과 공작소의 제작 공방. 바지선 자리를 정하고, 알 속에 별을 직접 붙여 만듭니다.' },
+  { goal: 'auto', todo: '「자동 연출」로 첫 쇼 만들기', opens: ['capture'], opened: '「더 보기」의 사진 · 영상 · 나란히 · 직접 쏘기. 쇼를 사진이나 영상으로 남기고, 두 자리에서 나란히 보고, 음악에 맞춰 직접 쏴 볼 수 있습니다.' },
+  { goal: 'watch', todo: '「감상」으로 내 쇼 보기', opens: ['office'], opened: '의뢰소. 손님의 의뢰를 받아 쇼를 납품하고 돈과 평판을 모읍니다.' },
+  { goal: 'shell-saved', todo: '공작소에서 내 불꽃을 만들어 서랍에 저장하기', opens: ['site'], opened: '발사장. 위에서 내려다보며 바지선·다리·지상 틀 자리를 정합니다.' },
+  { goal: 'delivered', todo: '의뢰소에서 의뢰 하나 납품하기', opens: ['build'], opened: '공작소의 제작 공방. 알 속에 별을 직접 붙여 만듭니다.' },
   { goal: 'build-saved', todo: '제작 공방에서 알을 만들어 저장하기', opens: ['bench', 'live'], opened: '작업대와 실전 모드. 배합부터 손으로 만들고, 허가와 장비까지 맞춰 쏘아 보세요.' },
 ];
 
-/** 기능마다 숨기거나 보일 위 막대 버튼 */
-const BUTTONS: Partial<Record<Feature, string[]>> = {
-  capture: ['photo-btn', 'video-btn', 'compare-btn', 'fire-btn'],
-  workshop: ['workshop-btn'],
-  office: ['office-btn'],
-  site: ['site-btn'],
-};
+/** 자물쇠로 보이는 작업 공간 버튼 */
+const PLACES = [
+  { feature: 'office', id: 'office-btn', name: '의뢰소' },
+  { feature: 'site', id: 'site-btn', name: '발사장' },
+] as const;
 
 export class Progress {
   private done = new Set<Goal>();
@@ -104,10 +103,33 @@ export class Progress {
     this.save();
   }
 
-  /** 위 막대 버튼을 지금 걸음에 맞게 숨기거나 보인다 */
+  /** 이 기능을 열려면 해야 할 일들 (이미 해낸 것은 뺀다) */
+  private wayTo(f: Feature): string {
+    const last = STEPS.findIndex((s) => s.opens.includes(f));
+    return STEPS.slice(this.level, last + 1).filter((s) => !this.done.has(s.goal)).map((s) => s.todo).join(' → ');
+  }
+
+  /** 잠긴 작업 공간을 누르면 창을 여는 대신 여는 방법을 알려 준다. 버튼에 다른 동작을 달기 전에 부른다. */
+  guard(tell: (message: string) => void): void {
+    for (const { feature, id, name } of PLACES) {
+      document.getElementById(id)?.addEventListener('click', (e) => {
+        if (this.can(feature)) return;
+        e.stopImmediatePropagation();
+        tell(`「${name}」 여는 방법: ${this.wayTo(feature)}. 바로 쓰려면 「도움말」에서 「모두 열기」를 누르세요.`);
+      });
+    }
+  }
+
+  /** 위 막대를 지금 걸음에 맞춘다: 작업 공간은 자물쇠로, 「더 보기」는 열릴 때까지 숨긴다 */
   apply(): void {
-    for (const [f, ids] of Object.entries(BUTTONS) as [Feature, string[]][]) {
-      for (const id of ids) document.getElementById(id)?.classList.toggle('locked', !this.can(f));
+    document.getElementById('more-btn')?.classList.toggle('locked', !this.can('capture'));
+    for (const { feature, id, name } of PLACES) {
+      const b = document.getElementById(id);
+      if (!b) continue;
+      const sealed = !this.can(feature);
+      b.classList.toggle('sealed', sealed);
+      if (sealed) b.setAttribute('aria-label', `${name} (잠김)`);
+      else b.removeAttribute('aria-label');
     }
   }
 

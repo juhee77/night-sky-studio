@@ -3,9 +3,12 @@
 // 소리 장치가 없거나 끊겨 오디오 시계가 멈추면 벽시계로 넘어가 화면은 계속 간다 (소리 없이).
 
 import type { CrowdCue, Launch } from '@nss/engine';
-import { Sfx, scheduleSounds, type Scheduled } from './sfx.ts';
+import { MUSIC_LEVEL, Sfx, masterOut, scheduleSounds, type Scheduled } from './sfx.ts';
 
+/** 효과음을 이만큼(초) 앞서 걸어 둔다. 출력 지연은 여기에 더한다. */
 const LOOKAHEAD = 0.25;
+/** 화면이 잠깐 끊겨 이만큼(초)까지 늦은 소리는 버리지 않고 바로 낸다 */
+const LATE_OK = 0.3;
 
 export class Transport {
   ctx: AudioContext | null = null;
@@ -39,9 +42,14 @@ export class Transport {
     if (!this.ctx) {
       const ctx = new AudioContext({ latencyHint: 'interactive' });
       this.musicGain = ctx.createGain();
-      this.musicGain.gain.value = 0.8;
-      this.musicGain.connect(ctx.destination);
-      this.sfx = new Sfx(ctx, ctx.destination);
+      this.musicGain.gain.value = MUSIC_LEVEL;
+      const out = masterOut(ctx);
+      this.musicGain.connect(out);
+      this.sfx = new Sfx(ctx, out);
+      // 소리 장치가 늦게 깨어났으면 지금 보이는 시각부터 소리를 다시 맞춘다.
+      ctx.addEventListener('statechange', () => {
+        if (ctx.state === 'running' && this.playing && this.audioStalled) this.seek(this.time);
+      });
       this.ctx = ctx;
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
@@ -121,16 +129,20 @@ export class Transport {
   schedule(launches: Launch[], fanCount: (l: Launch) => number): void {
     if (!this.playing || !this.ctx || !this.sfx || !this.soundOn) return;
     const from = this.scheduledUntil;
-    const to = this.time + LOOKAHEAD;
+    // 화면 시각은 출력 지연만큼 늦춰져 있으므로, 그만큼 더 앞서 걸어야 제때 난다 (블루투스 이어폰은 0.3초쯤).
+    const to = this.time + this.latency + LOOKAHEAD;
+    const now = this.ctx.currentTime;
     if (to <= from) return;
     scheduleSounds(
       this.sfx, launches, from, to,
-      (t) => this.startCtx + (t - this.startAt),
+      (t) => {
+        const when = this.startCtx + (t - this.startAt);
+        return when < now && when > now - LATE_OK ? now : when;
+      },
       { delayFor: this.delayFor, crowd: this.crowd, fanCount },
       (s) => this.scheduled.push(s),
     );
     this.scheduledUntil = to;
-    const now = this.ctx.currentTime;
     this.scheduled = this.scheduled.filter((s) => s.end > now);
   }
 

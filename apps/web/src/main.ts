@@ -119,6 +119,9 @@ $<HTMLButtonElement>('fire-btn').addEventListener('click', () => {
   liveFire.start();
 });
 
+// 아직 안 열린 의뢰소·발사장을 누르면 여는 방법을 알려 준다 (아래에서 다는 동작보다 먼저).
+progress.guard((m) => say(m, 8000));
+
 // ── 의뢰소 ──
 const career = new Career();
 const office = new Office(editor, career, {
@@ -241,6 +244,17 @@ goalBtn.addEventListener('click', () => {
   if (next) GOAL_TARGET[next.goal]();
 });
 progress.onOpen = (message) => say(message, 9000);
+
+// ── 「더 보기」: 버튼 바로 아래에 펴고, 고르면 닫는다 ──
+const moreBtn = $<HTMLButtonElement>('more-btn');
+const moreMenu = $<HTMLElement>('more-menu');
+moreMenu.addEventListener('beforetoggle', (e) => {
+  if ((e as ToggleEvent).newState !== 'open') return;
+  const r = moreBtn.getBoundingClientRect();
+  moreMenu.style.top = `${r.bottom + 6}px`;
+  moreMenu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 288))}px`;
+});
+moreMenu.addEventListener('click', (e) => (e.target as HTMLElement).closest('button') && moreMenu.hidePopover(), true);
 
 // ── 간단 화면과 편집 화면: 처음에는 무대만 크게, 「편집하기」로 시간표와 설정 칸을 편다 ──
 const LAYOUT = 'nss:layout';

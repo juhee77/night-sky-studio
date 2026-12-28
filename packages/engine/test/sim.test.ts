@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { COLOR_NAMES } from '../src/colors.ts';
 import { cueLength, expandShow } from '../src/show.ts';
-import { STEP, Simulation } from '../src/sim.ts';
+import { RENDER_EXTRA, RENDER_STRIDE, STEP, Simulation } from '../src/sim.ts';
 import type { Show } from '../src/show.ts';
 
 const show: Show = {
@@ -217,4 +217,37 @@ test('하트 같은 모양 불꽃은 알이 굴러 아무 방향으로 선다 (�
   // 하늘을 보고 눕는 발도, 관객을 바로 보는 발도 섞여 나온다
   assert.ok(up.some((x) => x > 0.7), `누운 발 없음 ${up.map((x) => x.toFixed(2))}`);
   assert.ok(facing.some((x) => x > 0.8), '관객을 보는 발도 있다');
+});
+
+/** 별이 다 꺼지기 직전 보이는 점들의 색 합 (밝기로 무게를 준다) */
+function lastColor(type: 'chrysanthemum' | 'peony' | 'palm' | 'cake' | 'crossette' | 'willow', color: 'blue' | 'green' | 'red' | 'gold'): [number, number, number] {
+  const s = new Simulation({ ...show, cues: [{ t: 6, at: 'barge-1', type, size: 5, colors: [color], ...(type === 'cake' ? { shots: 1 } : {}) }] });
+  const out = new Float32Array((s.pool.capacity + RENDER_EXTRA) * RENDER_STRIDE);
+  const sum: [number, number, number] = [0, 0, 0];
+  s.advanceTo(6.2);
+  for (let t = 6.2; t < 14; t += 0.1) {
+    s.advanceTo(t);
+    // 별(불티가 아닌 것)이 수명의 90%를 넘겼을 때만 본다. 불티는 렌더 순서가 풀 순서와 같아 번호로 가른다.
+    s.writeRender(out);
+    for (let i = 0; i < s.pool.count; i++) {
+      if (s.pool.flags[i] & (16 | 32) || s.pool.age[i] / s.pool.life[i] < 0.9) continue;
+      const a = out[i * RENDER_STRIDE + 7];
+      for (let c = 0; c < 3; c++) sum[c] += out[i * RENDER_STRIDE + 4 + c] * a;
+    }
+  }
+  return sum;
+}
+
+test('색 별은 주황으로 바래지 않고 제 색으로 꺼진다', () => {
+  for (const type of ['chrysanthemum', 'peony', 'palm', 'cake', 'crossette'] as const) {
+    const [br, bg, bb] = lastColor(type, 'blue');
+    assert.ok(bb > br * 2 && bb > bg * 2, `${type} 파랑의 끝 색 ${br.toFixed(1)}, ${bg.toFixed(1)}, ${bb.toFixed(1)}`);
+    const [gr, gg] = lastColor(type, 'green');
+    assert.ok(gg > gr * 2, `${type} 초록의 끝 색 ${gr.toFixed(1)}, ${gg.toFixed(1)}`);
+  }
+});
+
+test('숯이 많은 버들은 주황 숯불로 꺼진다', () => {
+  const [r, g, b] = lastColor('willow', 'gold');
+  assert.ok(r > g * 1.7 && r > b * 4, `버들의 끝 색 ${r.toFixed(1)}, ${g.toFixed(1)}, ${b.toFixed(1)}`);
 });

@@ -20,7 +20,7 @@ test('첫 방문: 예시 쇼를 보고 나면 자동 연출로 이어 준다', a
   await page.locator('#intro-auto').click();
   await expect(page.locator('#auto-dialog')).toBeVisible();
   // 예시 쇼를 본 것은 단계별 열기의 「감상」으로 치지 않는다
-  await expect(page.locator('#workshop-btn')).toBeHidden();
+  await expect(page.locator('#office-btn')).toHaveClass(/sealed/);
 });
 
 test('편집기가 열리고 무대와 시간표가 보이며, 첫 방문 카드는 한 번만 뜬다', async ({ page }) => {
@@ -85,21 +85,38 @@ test('공유 루프: 만든 사람이 보이고, 받은 쇼를 고쳐 다시 보
   await expect(page.locator('#share-remix')).toContainText('주희님');
 });
 
-test('처음에는 꼭 필요한 버튼만 보이고, 할 일을 해내면 다음 기능이 열린다', async ({ page }) => {
+test('공작소는 처음부터 열려 있고, 잠긴 곳은 여는 방법을 알려 주며, 할 일을 해내면 다음 기능이 열린다', async ({ page }) => {
   await open(page);
-  await expect(page.locator('#workshop-btn')).toBeHidden();
-  await expect(page.locator('#office-btn')).toBeHidden();
+  await page.locator('#workshop-btn').click();
+  await expect(page.locator('#workshop-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#more-btn')).toBeHidden();
+  // 잠긴 곳도 보이고, 누르면 창 대신 여는 방법이 나온다
+  await page.locator('#office-btn').click();
+  await expect(page.locator('#board-dialog')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText(/「의뢰소」 여는 방법: 「자동 연출」.*「감상」/);
   const goal = page.locator('#goal-btn');
   await expect(goal).toContainText('자동 연출');
   await goal.click();
   await page.locator('[data-mood="romantic"]').click();
   await page.locator('#auto-run').click();
   await expect(page.locator('#toast')).toContainText('새로 열렸습니다');
+  await page.locator('#more-btn').click();
   await expect(page.locator('#photo-btn')).toBeVisible();
+  await page.locator('#photo-btn').click();
+  await expect(page.locator('#photo-dialog')).toBeVisible();
+  await expect(page.locator('#more-menu')).toBeHidden();
+  await page.keyboard.press('Escape');
   await expect(goal).toContainText('감상');
   await page.reload();
-  await expect(page.locator('#photo-btn')).toBeVisible();
-  await expect(page.locator('#workshop-btn')).toBeHidden();
+  await expect(page.locator('#more-btn')).toBeVisible();
+  await expect(page.locator('#office-btn')).toHaveClass(/sealed/);
+  // 감상을 하면 의뢰소가 열린다
+  await page.locator('#watch').click();
+  await page.locator('#watch-exit').click();
+  await expect(page.locator('#office-btn')).not.toHaveClass(/sealed/);
+  await page.locator('#office-btn').click();
+  await expect(page.locator('#board-dialog')).toBeVisible();
 });
 
 test('공작소·발사장·도움말 창이 열리고 닫힌다', async ({ page }) => {
@@ -162,4 +179,21 @@ test('작업대: 만들던 알을 새로고침해도 이어서 만들고, 「새
   await page.locator('#ws-new').click();
   await page.getByRole('tab', { name: '작업대' }).click();
   await expect(page.locator('[data-scoop="oxidizer"]')).toContainText('(0)');
+});
+
+test('출력 지연이 긴 이어폰에서도 폭발음을 버리지 않는다', async ({ page }) => {
+  // 효과음(2초짜리 잡음)이 걸릴 때 이미 지난 시각이었는지 센다
+  await page.addInitScript(() => {
+    Object.defineProperty(AudioContext.prototype, 'outputLatency', { get: () => 0.4 });
+    const w = window as unknown as { sounds: number };
+    w.sounds = 0;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when = 0, ...rest: number[]) {
+      if (this.context instanceof AudioContext && this.buffer?.duration === 2 && when >= this.context.currentTime) w.sounds++;
+      return start.call(this, when, ...rest);
+    };
+  });
+  await open(page);
+  await page.locator('#play').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { sounds: number }).sounds), { timeout: 30_000 }).toBeGreaterThanOrEqual(8);
 });
